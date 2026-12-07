@@ -145,10 +145,16 @@ async def create_job(background:BackgroundTasks,file:UploadFile=File(...),source
     chunks=split_text(text); job_id=uuid.uuid4().hex; (JOBS).mkdir(parents=True,exist_ok=True)
     (JOBS/f"{job_id}.source.txt").write_text(text,encoding="utf-8")
     with db_connect() as conn:
-        conn.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?)",(job_id,Path(file.filename).name,source_lang,target_lang,"queued",len(chunks),stamp(),stamp(),None))
+        conn.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?)",(job_id,Path(file.filename).name,source_lang,target_lang,"queued",len(chunks),stamp(),stamp(),None))
         conn.executemany("INSERT INTO chunks(job,n,source,status) VALUES(?,?,?,'pending')",[(job_id,i,c) for i,c in enumerate(chunks)])
     background.add_task(run_job,job_id); return snapshot(job_id)
-@app.get("/api/jobs/{job_id}")
+
+@app.get("/api/jobs")
+def list_jobs():
+    with db_connect() as conn:
+        ids=[row[0] for row in conn.execute("SELECT id FROM jobs ORDER BY created DESC LIMIT 30")]
+    return {"jobs":[snapshot(job_id) for job_id in ids]}
+\n@app.get("/api/jobs/{job_id}")
 def get_job(job_id:str): return snapshot(job_id)
 @app.post("/api/jobs/{job_id}/resume")
 def resume_job(job_id:str,background:BackgroundTasks):
