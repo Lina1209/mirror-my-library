@@ -154,7 +154,8 @@ def list_jobs():
     with db_connect() as conn:
         ids=[row[0] for row in conn.execute("SELECT id FROM jobs ORDER BY created DESC LIMIT 30")]
     return {"jobs":[snapshot(job_id) for job_id in ids]}
-\n@app.get("/api/jobs/{job_id}")
+
+@app.get("/api/jobs/{job_id}")
 def get_job(job_id:str): return snapshot(job_id)
 @app.post("/api/jobs/{job_id}/resume")
 def resume_job(job_id:str,background:BackgroundTasks):
