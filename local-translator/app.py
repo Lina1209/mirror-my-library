@@ -13,7 +13,7 @@ DATA=Path(os.environ.get("MIRROR_TRANSLATOR_DATA",ROOT/"data"))
 JOBS=DATA/"jobs"; DB=DATA/"jobs.sqlite3"
 MODEL_NAME=os.environ.get("MBART_MODEL","facebook/mbart-large-50-many-to-many-mmt")
 MAX_UPLOAD=int(os.environ.get("MAX_UPLOAD_BYTES",str(100*1024*1024)))
-CHUNK_LIMIT=int(os.environ.get("MAX_CHUNK_CHARS","2400"))
+CHUNK_LIMIT=int(os.environ.get("MAX_CHUNK_CHARS","650"))
 LANGUAGES={
 "af_ZA":"Afrikaans","ar_AR":"العربية","az_AZ":"Azerbaijani","bn_IN":"বাংলা","cs_CZ":"Čeština","de_DE":"Deutsch",
 "en_XX":"English","es_XX":"Español","et_EE":"Eesti","fa_IR":"فارسی","fi_FI":"Suomi","fr_XX":"Français",
@@ -70,7 +70,8 @@ def load_model():
 
 def translate_chunk(text,src,dst):
     tok,mdl,device=load_model(); tok.src_lang=src
-    inputs=tok(text,return_tensors="pt",truncation=True,max_length=1024)
+    inputs=tok(text,return_tensors="pt",truncation=False)
+    if inputs["input_ids"].shape[1]>1024: raise RuntimeError("Фрагмент превышает лимит mBART-50 в 1024 токена. Уменьшите MAX_CHUNK_CHARS и повторите перевод.")
     inputs={k:v.to(device) for k,v in inputs.items()}
     with torch.inference_mode():
         output=mdl.generate(**inputs,forced_bos_token_id=tok.lang_code_to_id[dst],max_new_tokens=1024,num_beams=4)
