@@ -1,4 +1,4 @@
-name: Check JavaScript
+name: Check JavaScript and local translator
 on:
   pull_request:
     branches: ["main"]
@@ -14,6 +14,8 @@ jobs:
           node-version: 22
       - name: Check local Python translator syntax
         run: python -m py_compile local-translator/app.py local-translator/document_formats.py
+      - name: Test document package preservation
+        run: python -m unittest discover -s local-translator/tests -v
       - name: Check JavaScript syntax
         run: |
           node --check --input-type=module < js/app.js
