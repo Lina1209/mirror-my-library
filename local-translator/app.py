@@ -3,6 +3,7 @@ import os, re, sqlite3, threading, uuid, time
 from datetime import datetime, timezone
 from pathlib import Path
 import torch
+from document_formats import extract_package_segments, render_package, package_output_extension
 from fastapi import FastAPI, BackgroundTasks, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
