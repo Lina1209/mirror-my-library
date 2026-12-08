@@ -138,17 +138,30 @@ def languages(): return {"languages":[{"code":k,"name":v} for k,v in LANGUAGES.i
 async def create_job(background:BackgroundTasks,file:UploadFile=File(...),source_lang:str=Form("en_XX"),target_lang:str=Form("ru_RU")):
     if source_lang not in LANGUAGES or target_lang not in LANGUAGES: raise HTTPException(400,"Выберите язык из списка mBART-50.")
     if source_lang==target_lang: raise HTTPException(400,"Исходный и целевой языки должны различаться.")
-    if not file.filename or Path(file.filename).suffix.lower() not in {".txt",".text",".md"}: raise HTTPException(415,"Пока поддерживаются TXT и Markdown.")
+    filename=Path(file.filename or "document.txt").name
+    ext=package_output_extension(filename)
+    if ext not in {".txt",".text",".md",".docx",".epub",".fb2",".fb2.zip"}: raise HTTPException(415,"Поддерживаются TXT, Markdown, DOCX, EPUB, FB2 и FB2.ZIP. PDF пока не включён: для него требуется отдельная обработка страниц.")
     raw=await file.read(MAX_UPLOAD+1)
     if len(raw)>MAX_UPLOAD: raise HTTPException(413,"Файл превышает допустимые 100 МБ.")
-    try: text=raw.decode("utf-8-sig")
-    except UnicodeDecodeError: raise HTTPException(400,"Сохраните файл в кодировке UTF-8.")
-    if not text.strip(): raise HTTPException(400,"Файл пустой.")
-    chunks=split_text(text); job_id=uuid.uuid4().hex; (JOBS).mkdir(parents=True,exist_ok=True)
-    (JOBS/f"{job_id}.source.txt").write_text(text,encoding="utf-8")
+    job_id=uuid.uuid4().hex; JOBS.mkdir(parents=True,exist_ok=True)
+    source_path=JOBS/f"{job_id}.source{ext}"
+    source_path.write_bytes(raw)
+    if ext in {".txt",".text",".md"}:
+        try: source_text=raw.decode("utf-8-sig")
+        except UnicodeDecodeError: raise HTTPException(400,"Сохраните файл в кодировке UTF-8.")
+        if not source_text.strip(): raise HTTPException(400,"Файл пустой.")
+        parts=[{"text":piece,"locator":None} for piece in split_text(source_text)]
+    else:
+        try: segments=extract_package_segments(source_path,ext)
+        except Exception as exc: raise HTTPException(400,f"Не удалось разобрать документ: {exc}")
+        parts=[]
+        for segment in segments:
+            for piece in split_text(segment["text"]):
+                parts.append({"text":piece,"locator":segment["locator"]})
+    if not parts: raise HTTPException(400,"В файле не найден текст для перевода.")
     with db_connect() as conn:
-        conn.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?)",(job_id,Path(file.filename).name,source_lang,target_lang,"queued",len(chunks),stamp(),stamp(),None))
-        conn.executemany("INSERT INTO chunks(job,n,source,status) VALUES(?,?,?,'pending')",[(job_id,i,c) for i,c in enumerate(chunks)])
+        conn.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?)",(job_id,filename,source_lang,target_lang,"queued",len(parts),stamp(),stamp(),None))
+        conn.executemany("INSERT INTO chunks(job,n,source,status,locator) VALUES(?,?,?,'pending',?)",[(job_id,i,p["text"],p["locator"]) for i,p in enumerate(parts)])
     background.add_task(run_job,job_id); return snapshot(job_id)
 
 @app.get("/api/jobs")
