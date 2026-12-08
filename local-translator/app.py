@@ -119,6 +119,17 @@ def run_job(job_id):
         with db_connect() as conn:
             failed=conn.execute("SELECT COUNT(*) FROM chunks WHERE job=? AND status='failed'",(job_id,)).fetchone()[0]
             pending=conn.execute("SELECT COUNT(*) FROM chunks WHERE job=? AND status!='done'",(job_id,)).fetchone()[0]
+        if not failed and not pending:
+            with db_connect() as conn:
+                job=conn.execute("SELECT filename FROM jobs WHERE id=?",(job_id,)).fetchone()
+                rows=conn.execute("SELECT translated,locator FROM chunks WHERE job=? ORDER BY n",(job_id,)).fetchall()
+            ext=package_output_extension(job["filename"])
+            if ext not in {".txt",".text",".md"}:
+                grouped={}
+                for row in rows:
+                    if row["locator"]: grouped.setdefault(row["locator"],[]).append(row["translated"] or "")
+                rendered={key:" ".join(values) for key,values in grouped.items()}
+                render_package(JOBS/f"{job_id}.source{ext}",JOBS/f"{job_id}.translated{ext}",ext,rendered)
         set_status(job_id,"failed" if failed or pending else "completed","Некоторые фрагменты не переведены. Нажмите «Продолжить»." if failed or pending else None)
     except Exception as exc: set_status(job_id,"failed",str(exc)[:1000])
     finally:
@@ -187,6 +198,10 @@ def cancel_job(job_id:str):
 def download_job(job_id:str):
     job=snapshot(job_id)
     if job["status"]!="completed": raise HTTPException(409,"Перевод ещё не завершён.")
-    with db_connect() as conn: rows=conn.execute("SELECT translated FROM chunks WHERE job=? ORDER BY n",(job_id,)).fetchall()
-    path=JOBS/f"{job_id}.translated.txt"; path.write_text("\n\n".join(r["translated"] or "" for r in rows),encoding="utf-8")
-    return FileResponse(path,media_type="text/plain; charset=utf-8",filename=Path(job["filename"]).stem+"-translated.txt")
+    ext=package_output_extension(job["filename"])
+    path=JOBS/f"{job_id}.translated{ext}"
+    if ext in {".txt",".text",".md"}:
+        with db_connect() as conn: rows=conn.execute("SELECT translated FROM chunks WHERE job=? ORDER BY n",(job_id,)).fetchall()
+        path.write_text("\n\n".join(r["translated"] or "" for r in rows),encoding="utf-8")
+    media={".docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document",".epub":"application/epub+zip",".fb2":"application/xml",".fb2.zip":"application/zip",".md":"text/markdown",".txt":"text/plain",".text":"text/plain"}.get(ext,"application/octet-stream")
+    return FileResponse(path,media_type=media,filename=Path(job["filename"]).stem+"-translated"+ext)
