@@ -1,4 +1,4 @@
-name: Check JavaScript
+name: Check JavaScript and local translator
 on:
   pull_request:
     branches: ["main"]
@@ -9,11 +9,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Check local Python translator syntax
-        run: python -m py_compile local-translator/app.py
+        run: python -m py_compile local-translator/app.py local-translator/document_formats.py
+      - name: Install document parser for tests
+        run: python -m pip install 'lxml>=5.2,<7'
+      - name: Test document package preservation
+        run: python -m unittest discover -s local-translator/tests -v
       - name: Check JavaScript syntax
         run: |
           node --check --input-type=module < js/app.js

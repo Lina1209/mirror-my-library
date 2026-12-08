@@ -3,6 +3,7 @@ import os, re, sqlite3, threading, uuid, time
 from datetime import datetime, timezone
 from pathlib import Path
 import torch
+from document_formats import extract_package_segments, render_package, package_output_extension
 from fastapi import FastAPI, BackgroundTasks, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
@@ -36,7 +37,9 @@ def db_connect():
 def init_db():
     with db_connect() as conn:
         conn.executescript("""CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,filename TEXT NOT NULL,src TEXT NOT NULL,dst TEXT NOT NULL,status TEXT NOT NULL,total INTEGER NOT NULL,created TEXT NOT NULL,updated TEXT NOT NULL,error TEXT);
-        CREATE TABLE IF NOT EXISTS chunks(job TEXT NOT NULL,n INTEGER NOT NULL,source TEXT NOT NULL,translated TEXT,status TEXT NOT NULL DEFAULT 'pending',error TEXT,PRIMARY KEY(job,n));""")
+        CREATE TABLE IF NOT EXISTS chunks(job TEXT NOT NULL,n INTEGER NOT NULL,source TEXT NOT NULL,translated TEXT,status TEXT NOT NULL DEFAULT 'pending',error TEXT,locator TEXT,PRIMARY KEY(job,n));""")
+        try: conn.execute("ALTER TABLE chunks ADD COLUMN locator TEXT")
+        except sqlite3.OperationalError: pass
         conn.execute("UPDATE jobs SET status='queued',updated=? WHERE status='running'",(stamp(),))
 
 def split_text(text,limit=CHUNK_LIMIT):
@@ -116,6 +119,17 @@ def run_job(job_id):
         with db_connect() as conn:
             failed=conn.execute("SELECT COUNT(*) FROM chunks WHERE job=? AND status='failed'",(job_id,)).fetchone()[0]
             pending=conn.execute("SELECT COUNT(*) FROM chunks WHERE job=? AND status!='done'",(job_id,)).fetchone()[0]
+        if not failed and not pending:
+            with db_connect() as conn:
+                job=conn.execute("SELECT filename FROM jobs WHERE id=?",(job_id,)).fetchone()
+                rows=conn.execute("SELECT translated,locator FROM chunks WHERE job=? ORDER BY n",(job_id,)).fetchall()
+            ext=package_output_extension(job["filename"])
+            if ext not in {".txt",".text",".md"}:
+                grouped={}
+                for row in rows:
+                    if row["locator"]: grouped.setdefault(row["locator"],[]).append(row["translated"] or "")
+                rendered={key:" ".join(values) for key,values in grouped.items()}
+                render_package(JOBS/f"{job_id}.source{ext}",JOBS/f"{job_id}.translated{ext}",ext,rendered)
         set_status(job_id,"failed" if failed or pending else "completed","Некоторые фрагменты не переведены. Нажмите «Продолжить»." if failed or pending else None)
     except Exception as exc: set_status(job_id,"failed",str(exc)[:1000])
     finally:
@@ -137,17 +151,30 @@ def languages(): return {"languages":[{"code":k,"name":v} for k,v in LANGUAGES.i
 async def create_job(background:BackgroundTasks,file:UploadFile=File(...),source_lang:str=Form("en_XX"),target_lang:str=Form("ru_RU")):
     if source_lang not in LANGUAGES or target_lang not in LANGUAGES: raise HTTPException(400,"Выберите язык из списка mBART-50.")
     if source_lang==target_lang: raise HTTPException(400,"Исходный и целевой языки должны различаться.")
-    if not file.filename or Path(file.filename).suffix.lower() not in {".txt",".text",".md"}: raise HTTPException(415,"Пока поддерживаются TXT и Markdown.")
+    filename=Path(file.filename or "document.txt").name
+    ext=package_output_extension(filename)
+    if ext not in {".txt",".text",".md",".docx",".epub",".fb2",".fb2.zip"}: raise HTTPException(415,"Поддерживаются TXT, Markdown, DOCX, EPUB, FB2 и FB2.ZIP. PDF пока не включён: для него требуется отдельная обработка страниц.")
     raw=await file.read(MAX_UPLOAD+1)
     if len(raw)>MAX_UPLOAD: raise HTTPException(413,"Файл превышает допустимые 100 МБ.")
-    try: text=raw.decode("utf-8-sig")
-    except UnicodeDecodeError: raise HTTPException(400,"Сохраните файл в кодировке UTF-8.")
-    if not text.strip(): raise HTTPException(400,"Файл пустой.")
-    chunks=split_text(text); job_id=uuid.uuid4().hex; (JOBS).mkdir(parents=True,exist_ok=True)
-    (JOBS/f"{job_id}.source.txt").write_text(text,encoding="utf-8")
+    job_id=uuid.uuid4().hex; JOBS.mkdir(parents=True,exist_ok=True)
+    source_path=JOBS/f"{job_id}.source{ext}"
+    source_path.write_bytes(raw)
+    if ext in {".txt",".text",".md"}:
+        try: source_text=raw.decode("utf-8-sig")
+        except UnicodeDecodeError: raise HTTPException(400,"Сохраните файл в кодировке UTF-8.")
+        if not source_text.strip(): raise HTTPException(400,"Файл пустой.")
+        parts=[{"text":piece,"locator":None} for piece in split_text(source_text)]
+    else:
+        try: segments=extract_package_segments(source_path,ext)
+        except Exception as exc: raise HTTPException(400,f"Не удалось разобрать документ: {exc}")
+        parts=[]
+        for segment in segments:
+            for piece in split_text(segment["text"]):
+                parts.append({"text":piece,"locator":segment["locator"]})
+    if not parts: raise HTTPException(400,"В файле не найден текст для перевода.")
     with db_connect() as conn:
-        conn.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?)",(job_id,Path(file.filename).name,source_lang,target_lang,"queued",len(chunks),stamp(),stamp(),None))
-        conn.executemany("INSERT INTO chunks(job,n,source,status) VALUES(?,?,?,'pending')",[(job_id,i,c) for i,c in enumerate(chunks)])
+        conn.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?)",(job_id,filename,source_lang,target_lang,"queued",len(parts),stamp(),stamp(),None))
+        conn.executemany("INSERT INTO chunks(job,n,source,status,locator) VALUES(?,?,?,'pending',?)",[(job_id,i,p["text"],p["locator"]) for i,p in enumerate(parts)])
     background.add_task(run_job,job_id); return snapshot(job_id)
 
 @app.get("/api/jobs")
@@ -171,6 +198,10 @@ def cancel_job(job_id:str):
 def download_job(job_id:str):
     job=snapshot(job_id)
     if job["status"]!="completed": raise HTTPException(409,"Перевод ещё не завершён.")
-    with db_connect() as conn: rows=conn.execute("SELECT translated FROM chunks WHERE job=? ORDER BY n",(job_id,)).fetchall()
-    path=JOBS/f"{job_id}.translated.txt"; path.write_text("\n\n".join(r["translated"] or "" for r in rows),encoding="utf-8")
-    return FileResponse(path,media_type="text/plain; charset=utf-8",filename=Path(job["filename"]).stem+"-translated.txt")
+    ext=package_output_extension(job["filename"])
+    path=JOBS/f"{job_id}.translated{ext}"
+    if ext in {".txt",".text",".md"}:
+        with db_connect() as conn: rows=conn.execute("SELECT translated FROM chunks WHERE job=? ORDER BY n",(job_id,)).fetchall()
+        path.write_text("\n\n".join(r["translated"] or "" for r in rows),encoding="utf-8")
+    media={".docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document",".epub":"application/epub+zip",".fb2":"application/xml",".fb2.zip":"application/zip",".md":"text/markdown",".txt":"text/plain",".text":"text/plain"}.get(ext,"application/octet-stream")
+    return FileResponse(path,media_type=media,filename=Path(job["filename"]).stem+"-translated"+ext)
