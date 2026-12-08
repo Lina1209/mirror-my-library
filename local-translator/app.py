@@ -37,7 +37,9 @@ def db_connect():
 def init_db():
     with db_connect() as conn:
         conn.executescript("""CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,filename TEXT NOT NULL,src TEXT NOT NULL,dst TEXT NOT NULL,status TEXT NOT NULL,total INTEGER NOT NULL,created TEXT NOT NULL,updated TEXT NOT NULL,error TEXT);
-        CREATE TABLE IF NOT EXISTS chunks(job TEXT NOT NULL,n INTEGER NOT NULL,source TEXT NOT NULL,translated TEXT,status TEXT NOT NULL DEFAULT 'pending',error TEXT,PRIMARY KEY(job,n));""")
+        CREATE TABLE IF NOT EXISTS chunks(job TEXT NOT NULL,n INTEGER NOT NULL,source TEXT NOT NULL,translated TEXT,status TEXT NOT NULL DEFAULT 'pending',error TEXT,locator TEXT,PRIMARY KEY(job,n));""")
+        try: conn.execute("ALTER TABLE chunks ADD COLUMN locator TEXT")
+        except sqlite3.OperationalError: pass
         conn.execute("UPDATE jobs SET status='queued',updated=? WHERE status='running'",(stamp(),))
 
 def split_text(text,limit=CHUNK_LIMIT):
