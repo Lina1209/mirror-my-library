@@ -3,14 +3,12 @@ main = "google-translate-worker.js"
 compatibility_date = "2026-12-10"
 
 [vars]
-ALLOWED_ORIGIN = "https://lina1209.github.io"
+ALLOWED_ORIGIN = "https://ludmilaharitonova721-commits.github.io"
 
 [secrets]
 required = ["GOOGLE_TRANSLATE_API_KEY"]
 
 # A per-client request guard for paid Google Cloud Translation calls.
-# If this namespace ID is already used by another Worker in your account,
-# replace it with a different positive integer.
 [[ratelimits]]
 name = "TRANSLATE_RATE_LIMITER"
 namespace_id = "2026121001"
