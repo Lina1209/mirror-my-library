@@ -87,6 +87,16 @@ function parseXML(raw) {
   }
   return doc;
 }
+function normalizeFB2Entities(raw) {
+  const textarea = document.createElement("textarea");
+  const xmlEntities = new Set(["amp", "lt", "gt", "quot", "apos"]);
+  return raw.replace(/&([a-z][a-z0-9.-]*);/gi, (entity, name) => {
+    if (xmlEntities.has(name.toLowerCase())) return entity;
+    textarea.innerHTML = entity;
+    const decoded = textarea.value;
+    return decoded !== entity ? decoded : entity.replace("&", "&amp;");
+  });
+}
 function collectTextNodes(doc) {
   const nodes = [];
   const walker = doc.createTreeWalker(doc, NodeFilter.SHOW_TEXT);
@@ -202,7 +212,8 @@ async function translateZip(file, ext, target, endpoint, progress) {
   for (const name of candidates) {
     const entry = archive.file(name);
     if (!entry) continue;
-    const raw = ext === "fb2.zip" ? decodeBytes(await entry.async("uint8array")) : await entry.async("string");
+    let raw = ext === "fb2.zip" ? decodeBytes(await entry.async("uint8array")) : await entry.async("string");
+    if (ext === "fb2.zip") raw = normalizeFB2Entities(raw);
     const translated = await translateXML(raw, target, endpoint, value => {
       progress?.(Math.round((completed + value / 100) * 100 / candidates.length));
     });
@@ -232,7 +243,7 @@ async function buildTranslatedFile(file, target, endpoint, progress) {
   if (["docx", "epub", "fb2.zip"].includes(ext)) {
     blob = await translateZip(file, ext, target, endpoint, progress);
   } else if (ext === "fb2") {
-    const raw = decodeBytes(await file.arrayBuffer());
+    const raw = normalizeFB2Entities(decodeBytes(await file.arrayBuffer()));
     const translated = await translateXML(raw, target, endpoint, progress);
     if (translated === null) throw new Error("В файле не найден текст для перевода.");
     blob = new Blob([translated], { type: mimeFor(file.name) });
