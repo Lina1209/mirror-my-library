@@ -248,7 +248,15 @@ function renderBooks() {
     label.textContent = book.progress.status === "finished" ? "Прочитано"
       : book.progress.percent ? `Прочитано ${percent(book.progress.percent)}%` : "Ещё не открывали";
 
-    card.append(cover, row, author, track, label);
+    if (book.edition?.kind === "translation") {
+      const edition = document.createElement("div");
+      edition.className = "book-edition-badge";
+      edition.textContent = "Перевод · " + (book.edition.targetLanguageName || book.edition.targetLanguage || "новая редакция");
+      edition.title = book.edition.sourceName ? "Переведено из: " + book.edition.sourceName : "Отдельная переводная редакция";
+      card.append(cover, edition, row, author, track, label);
+    } else {
+      card.append(cover, row, author, track, label);
+    }
     card.onclick = event => {
       if (!event.target.closest("button")) openBook(book.id);
     };
@@ -445,7 +453,7 @@ async function fileToCoverData(file) {
   return resizeCoverData(raw);
 }
 
-async function importFiles(fileList) {
+async function importFiles(fileList, editionMetadata = null) {
   let added = 0;
   const addedIds = [];
   for (const file of fileList) {
@@ -481,6 +489,7 @@ async function importFiles(fileList) {
         author: metadata.author, ...(metadata.coverData ? { coverData: metadata.coverData } : {}), ext, type: file.type,
         data: await data.arrayBuffer(),
         ...(originalArchive ? { downloadData: originalArchive, downloadType: file.type || "application/zip" } : {}),
+        ...(editionMetadata ? { edition: { ...editionMetadata, createdAt: Date.now() } } : {}),
         addedAt: Date.now(), favorite: false
       });
       added++;
@@ -494,8 +503,8 @@ async function importFiles(fileList) {
   if (added) toast(`Добавлено: ${added} ${plural(added)}`);
   return addedIds;
 }
-window.addMirrorFileToLibrary = async file => {
-  const ids = await importFiles([file]);
+window.addMirrorFileToLibrary = async (file, editionMetadata = null) => {
+  const ids = await importFiles([file], editionMetadata);
   return ids[0] || null;
 };
 
