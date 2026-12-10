@@ -3,7 +3,7 @@ name: Deploy document translation Worker
 on:
   push:
     branches:
-      - feature/browser-document-translation
+      - main
     paths:
       - "worker/**"
       - ".github/workflows/deploy-translation-worker.yml"
