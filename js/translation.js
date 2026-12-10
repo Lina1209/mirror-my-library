@@ -150,7 +150,7 @@ function makePanel() {
     </div>
     <button id="translationApply" class="primary" type="button">Перевести интерфейс</button>
     <button id="translationReset" class="secondary" type="button">Вернуть исходный язык</button>
-    <p id="translationStatus" role="status">Книги в читалке не переводятся.</p><p class="translation-local-note">Для больших файлов есть отдельный локальный переводчик mBART-50 — без API-ключей. <a href="https://github.com/Lina1209/mirror-my-library/tree/main/local-translator" target="_blank" rel="noopener">Инструкция по запуску на мощном компьютере</a>.</p>`;
+    <p id="translationStatus" role="status">Этот блок переводит только интерфейс. Для перевода содержимого откройте «Студию документов» → «Перевод книги или документа».</p>`;
   actions.append(toggle);
   document.querySelector(".topbar").append(panel);
   toggle.addEventListener("click", async () => {
