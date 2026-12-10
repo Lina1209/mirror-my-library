@@ -188,7 +188,8 @@ async function translateStrings(strings, target, source, endpoint, progress, sig
       if (!retryable || attempt === 2) {
         throw new Error(data.error || "Сервис перевода ответил ошибкой " + response.status + ".");
       }
-      await wait(650 * (attempt + 1), signal);
+      const retryAfter = Number(response.headers.get("Retry-After") || 0) * 1000;
+      await wait(Math.min(30000, Math.max(650 * (attempt + 1), retryAfter)), signal);
     }
     if (!response?.ok) throw new Error(data?.error || "Не удалось получить перевод после повторных попыток.");
     if (!Array.isArray(data.translations) || data.translations.length !== batch.length) {
