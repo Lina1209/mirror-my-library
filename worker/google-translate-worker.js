@@ -29,6 +29,12 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders(origin, allowedOrigin) });
     }
     const url = new URL(request.url);
+    const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
+    const rateKey = origin + "|" + clientIp;
+    const rate = await env.TRANSLATE_RATE_LIMITER.limit({ key: rateKey });
+    if (!rate.success) {
+      return json({ error: "Слишком много запросов перевода. Подождите немного и повторите." }, 429, origin, allowedOrigin, { "Retry-After": "10" });
+    }
     if (url.pathname === "/languages" && request.method === "GET") {
       const target = url.searchParams.get("target") || "en";
       const google = new URL(GOOGLE_TRANSLATE_URL + "/languages");
@@ -51,6 +57,9 @@ export default {
     let body;
     try { body = JSON.parse(rawBody); }
     catch { return json({ error: "Invalid JSON body." }, 400, origin, allowedOrigin); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return json({ error: "Invalid translation request." }, 400, origin, allowedOrigin);
+    }
     const target = String(body.target || "");
     const source = body.source ? String(body.source) : "";
     const contents = body.contents;
@@ -58,12 +67,6 @@ export default {
         contents.some(value => typeof value !== "string" || value.length > 5000) ||
         contents.reduce((sum, value) => sum + value.length, 0) > 30000) {
       return json({ error: "Invalid translation request or text batch is too large." }, 400, origin, allowedOrigin);
-    }
-    const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
-    const rateKey = origin + "|" + clientIp;
-    const rate = await env.TRANSLATE_RATE_LIMITER.limit({ key: rateKey });
-    if (!rate.success) {
-      return json({ error: "Слишком много запросов перевода. Подождите немного и повторите." }, 429, origin, allowedOrigin, { "Retry-After": "10" });
     }
     let response;
     try {
@@ -75,7 +78,9 @@ export default {
     } catch {
       return json({ error: "Google Cloud Translation is temporarily unavailable." }, 502, origin, allowedOrigin);
     }
-    const data = await response.json();
+    let data;
+    try { data = await response.json(); }
+    catch { return json({ error: "Google Cloud Translation returned an unreadable response." }, 502, origin, allowedOrigin); }
     if (!response.ok) {
       return json({ error: data.error?.message || "Google Cloud Translation request failed." }, response.status, origin, allowedOrigin);
     }
