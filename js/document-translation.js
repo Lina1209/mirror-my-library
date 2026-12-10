@@ -170,14 +170,17 @@ async function translateStrings(strings, target, source, endpoint, progress, sig
           body: JSON.stringify({ target, ...(source ? { source } : {}), contents: batch }),
           signal
         });
-        data = await response.json().catch(() => ({}));
-        if (response.ok) break;
-        if (![429, 500, 502, 503, 504].includes(response.status) || attempt === 2) {
-          throw new Error(data.error || "Сервис перевода ответил ошибкой " + response.status + ".");
-        }
       } catch (error) {
         if (error.name === "AbortError") throw error;
         if (attempt === 2) throw new Error(error.message || "Не удалось связаться с сервисом перевода.");
+        await wait(650 * (attempt + 1), signal);
+        continue;
+      }
+      data = await response.json().catch(() => ({}));
+      if (response.ok) break;
+      const retryable = [429, 500, 502, 503, 504].includes(response.status);
+      if (!retryable || attempt === 2) {
+        throw new Error(data.error || "Сервис перевода ответил ошибкой " + response.status + ".");
       }
       await wait(650 * (attempt + 1), signal);
     }
