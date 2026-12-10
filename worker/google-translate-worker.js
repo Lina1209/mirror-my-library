@@ -45,8 +45,9 @@ export default {
     try { body = await request.json(); }
     catch { return json({ error: "Invalid JSON body." }, 400, origin, allowedOrigin); }
     const target = String(body.target || "");
+    const source = body.source ? String(body.source) : "";
     const contents = body.contents;
-    if (!/^[a-zA-Z-]{2,12}$/.test(target) || !Array.isArray(contents) || contents.length < 1 || contents.length > 80 ||
+    if (!/^[a-zA-Z-]{2,12}$/.test(target) || (source && !/^[a-zA-Z-]{2,12}$/.test(source)) || !Array.isArray(contents) || contents.length < 1 || contents.length > 80 ||
         contents.some(value => typeof value !== "string" || value.length > 5000) ||
         contents.reduce((sum, value) => sum + value.length, 0) > 30000) {
       return json({ error: "Invalid translation request or text batch is too large." }, 400, origin, allowedOrigin);
@@ -54,7 +55,7 @@ export default {
     const response = await fetch(GOOGLE_TRANSLATE_URL + "?key=" + encodeURIComponent(env.GOOGLE_TRANSLATE_API_KEY), {
       method: "POST",
       headers: { "Content-Type": "application/json; charset=utf-8" },
-      body: JSON.stringify({ q: contents, target, format: "text" })
+      body: JSON.stringify({ q: contents, target, ...(source ? { source } : {}), format: "text" })
     });
     const data = await response.json();
     if (!response.ok) {
