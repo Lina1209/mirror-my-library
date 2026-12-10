@@ -31,7 +31,7 @@
 </script>
 <script type="module" src="js/app.js"></script>
 <script type="module" src="js/reader-experience.js"></script>
-<script type="module" src="js/translation.js"></script><script type="module" src="js/document-studio.js"></script>
+<script type="module" src="js/translation.js"></script><script type="module" src="js/document-studio.js"></script><script type="module" src="js/document-translation.js"></script>
 </head>
 <body>
 <header class="topbar"><a class="brand" href="./" aria-label="Моя библиотека"><span class="brand-mark">M</span><span><b>©Mirror</b><small>личное книжное пространство</small></span></a>
@@ -48,7 +48,7 @@
 <section class="content">
 <section id="libraryView"><div class="welcome"><div><p class="eyebrow">ВАШЕ ЛИЧНОЕ СОБРАНИЕ</p><h1>Книги, к которым хочется возвращаться.</h1><p>Добавляйте книги и документы, продолжайте чтение с сохранённого места.</p></div><div class="welcome-art" aria-hidden="true"><span>✧</span><div class="book book-one"></div><div class="book book-two"></div><div class="book book-three"></div></div></div>
 <div class="toolbar"><div><h2 id="sectionTitle">Все книги</h2><p id="sectionSubtitle">Ваше собрание в одном месте</p></div><div class="library-toolbar-actions"><label class="search"><span>⌕</span><input id="searchInput" type="search" placeholder="Найти книгу или автора…"></label><div class="view-switch" role="group" aria-label="Вид библиотеки"><button id="cardsViewBtn" class="view-switch-btn" type="button" aria-pressed="false" title="Карточки">▦ Карточки</button><button id="listViewBtn" class="view-switch-btn active" type="button" aria-pressed="true" title="Список">☷ Список</button></div></div></div>
-<div id="dropZone" class="drop-zone"><input id="fileInput" type="file" multiple accept=".fb2,.zip,.epub,.pdf,.txt,.html,.htm,.docx,.xlsx,.xls,.csv,image/png,image/jpeg,image/webp,image/gif,image/bmp" hidden><div class="upload-symbol">↥</div><div><b>Перетащите книги и документы сюда</b><span>или <button id="chooseFiles" class="text-btn">выберите файлы</button></span><small>FB2 · FB2.ZIP · EPUB · PDF · DOCX · XLSX · XLS · CSV · TXT · HTML</small></div></div>
+<div id="dropZone" class="drop-zone"><input id="fileInput" type="file" multiple accept=".fb2,.zip,.epub,.pdf,.txt,.html,.htm,.docx,.docm,.pptx,.pptm,.xlsx,.xlsm,.odt,.ods,.odp,.xls,.csv,image/png,image/jpeg,image/webp,image/gif,image/bmp" hidden><div class="upload-symbol">↥</div><div><b>Перетащите книги и документы сюда</b><span>или <button id="chooseFiles" class="text-btn">выберите файлы</button></span><small>FB2 · FB2.ZIP · EPUB · PDF · DOCX/DOCM · PPTX/PPTM · XLSX/XLSM · ODT/ODS/ODP · XLS · CSV · TXT · HTML</small></div></div>
 <div id="bookGrid" class="book-grid"></div><div id="emptyState" class="empty-state"><div class="empty-icon">▤</div><h3>Ваша библиотека пока пуста</h3><p>Добавьте первый файл — он появится здесь.</p><button id="emptyAddBtn" class="primary">＋ Добавить файл</button></div></section>
 <section id="documentStudioView" class="document-studio hidden">
   <div class="studio-heading"><div><p class="eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО</p><h1>Студия документов</h1><p>Распознавайте сканы, редактируйте текст и создавайте новую редакцию.</p></div><div class="studio-heading-actions"><button id="studioShelfBtn" class="secondary" type="button">▦ Книжная полка</button><button id="studioBack" class="secondary">← В библиотеку</button></div></div>
@@ -73,10 +73,61 @@
       <div class="studio-preview-empty">Предпросмотр появится здесь</div>
     </div>
   </div>
-  <div class="studio-card"><h2>2. OCR и извлечение текста (дополнительный инструмент)</h2><p>Поддерживаются PDF и изображения для OCR; DOCX, XLSX, XLS и CSV для документов и таблиц; FB2, EPUB, TXT, HTML и RTF для открытия и редактирования текста.</p><input id="studioFile" type="file" accept=".pdf,.docx,.xlsx,.xls,.csv,.fb2,.fb2.zip,.epub,.txt,.md,.log,.json,.xml,.html,.htm,.rtf,image/*">
+  <section class="studio-card translation-workspace" id="documentTranslationCard" aria-labelledby="documentTranslationHeading">
+    <div class="translation-workspace-head">
+      <div><p class="translation-kicker">ПЕРЕВОД И РЕДАКЦИИ</p><h2 id="documentTranslationHeading">Создать перевод книги</h2><p>Получите отдельную копию документа на другом языке. Исходник останется в библиотеке без изменений.</p></div>
+      <span class="translation-original-lock" aria-label="Оригинал защищён">♧ Оригинал защищён</span>
+    </div>
+    <ol class="translation-steps" aria-label="Этапы перевода">
+      <li class="is-current"><span>1</span><b>Документ</b></li><li><span>2</span><b>Языки</b></li><li><span>3</span><b>Перевод</b></li><li><span>4</span><b>Новая редакция</b></li>
+    </ol>
+    <div class="translation-form-grid">
+      <div class="translation-field translation-source-field">
+        <label for="documentTranslationBook">Выберите книгу из библиотеки</label>
+        <select id="documentTranslationBook"><option value="">Выберите книгу…</option></select>
+        <button id="documentTranslationRefresh" class="translation-link-button" type="button">↻ Обновить список книг</button>
+      </div>
+      <div class="translation-or-divider"><span>или</span></div>
+      <div class="translation-field">
+        <label for="documentTranslationFile">Загрузите файл с телефона</label>
+        <input id="documentTranslationFile" type="file" accept=".docx,.docm,.pptx,.pptm,.xlsx,.xlsm,.odt,.ods,.odp,.epub,.fb2,.zip,.fb2.zip,.html,.htm,.txt">
+        <span class="translation-field-hint">DOCX/DOCM · PPTX/PPTM · XLSX/XLSM · ODT/ODS/ODP · EPUB · FB2 · HTML · TXT</span>
+      </div>
+    </div>
+    <div class="translation-file-summary" id="documentTranslationFileSummary" aria-live="polite">
+      <span class="translation-file-icon">▤</span><span><b>Документ не выбран</b><small>Выберите книгу из библиотеки или файл на устройстве.</small></span>
+    </div>
+    <div class="translation-language-grid">
+      <div class="translation-field"><label for="documentTranslationSource">Язык оригинала</label><select id="documentTranslationSource"><option value="">Определить автоматически</option></select><span class="translation-field-hint">Автоопределение подходит для большинства книг.</span></div>
+      <div class="translation-language-arrow" aria-hidden="true">→</div>
+      <div class="translation-field"><label for="documentTranslationTarget">Перевести на</label><select id="documentTranslationTarget"></select><span class="translation-field-hint">Язык новой редакции.</span></div>
+    </div>
+    <div class="translation-preservation">
+      <div class="translation-preservation-icon">✧</div><div><b>Сохраняем оформление исходника</b><p>Стили и форматирование, таблицы, изображения, обложки, структура глав и элементы исходного пакета. Длина текста может изменить переносы и пагинацию.</p></div>
+    </div>
+    <div class="translation-consent">
+      <label><input id="documentTranslationConsent" type="checkbox"><span>Я согласна отправить текст документа в выбранный сервис перевода (Cloudflare Worker и Google Cloud Translation). Я понимаю, что перевод может тарифицироваться Google Cloud, и не отправляю конфиденциальные документы.</span></label>
+    </div>
+    <div class="translation-actions">
+      <button id="documentTranslationStart" class="primary translation-start" type="button" disabled>✧ Создать перевод</button>
+      <button id="documentTranslationCancel" class="secondary" type="button" hidden>Отменить</button>
+    </div>
+    <div class="translation-progress-panel" id="documentTranslationProgressPanel" hidden>
+      <div class="translation-progress-heading"><b id="documentTranslationPhase">Подготовка документа…</b><span id="documentTranslationPercent">0%</span></div>
+      <progress id="documentTranslationProgress" max="100" value="0"></progress>
+      <p id="documentTranslationProgressDetail">Оригинал не изменяется.</p>
+    </div>
+    <div class="translation-result" id="documentTranslationStatus" role="status" aria-live="polite">После перевода новая редакция появится в вашей библиотеке с отдельной отметкой. Оригинал останется рядом.</div>
+    <div class="translation-footnotes">
+      <p><b>PDF:</b> пока не поддерживается для перевода с сохранением исходного макета. Для сканов требуется отдельный OCR-процесс.</p>
+      <p><b>Подключение:</b> откройте «🌐 Перевод» в верхней панели, укажите адрес Cloudflare Worker и нажмите «Проверить и сохранить сервис». После успешной проверки возвращайтесь сюда.</p>
+      <p><b>Приватность:</b> файлы остаются в локальной библиотеке браузера, но текст для перевода передаётся в выбранный сервис. Не очищайте данные сайта — там хранятся ваши книги.</p>
+    </div>
+  </section>
+  <div class="studio-card"><h2>3. OCR и извлечение текста (дополнительный инструмент)</h2><p>Поддерживаются PDF и изображения для OCR; DOCX, XLSX, XLS и CSV для документов и таблиц; FB2, EPUB, TXT, HTML и RTF для открытия и редактирования текста.</p><input id="studioFile" type="file" accept=".pdf,.docx,.xlsx,.xls,.csv,.fb2,.fb2.zip,.epub,.txt,.md,.log,.json,.xml,.html,.htm,.rtf,image/*">
     <label class="studio-label">Язык распознавания <select id="studioLanguage"><option value="rus+eng">Русский + английский</option><option value="rus">Русский</option><option value="eng">Английский</option><option value="deu">Немецкий</option><option value="fra">Французский</option><option value="spa">Испанский</option><option value="ita">Итальянский</option><option value="por">Португальский</option><option value="tur">Турецкий</option><option value="kaz">Казахский</option></select></label>
     <button id="studioRecognize" class="primary">Открыть документ / распознать</button><progress id="studioProgress" max="100" value="0"></progress><p id="studioStatus" role="status">Выберите документ или скан.</p></div>
-  <div class="studio-card"><div class="studio-editor-head"><h2>3. Редактор документа</h2><div class="studio-tools">
+  <div class="studio-card"><div class="studio-editor-head"><h2>4. Редактор документа</h2><div class="studio-tools">
       <button id="studioUndo" class="secondary" title="Отменить">↶</button><button id="studioRedo" class="secondary" title="Повторить">↷</button>
       <button id="studioBold" class="secondary" title="Жирный"><b>B</b></button><button id="studioItalic" class="secondary" title="Курсив"><i>I</i></button>
       <button id="studioH2" class="secondary">Заголовок</button><button id="studioParagraph" class="secondary">Абзац</button>

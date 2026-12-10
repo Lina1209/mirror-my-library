@@ -148,9 +148,10 @@ function makePanel() {
       <label for="translationLanguage">Язык интерфейса</label>
       <select id="translationLanguage"><option value="ru">Русский</option></select>
     </div>
+    <button id="translationSaveEndpoint" class="secondary" type="button">Проверить и сохранить сервис</button>
     <button id="translationApply" class="primary" type="button">Перевести интерфейс</button>
     <button id="translationReset" class="secondary" type="button">Вернуть исходный язык</button>
-    <p id="translationStatus" role="status">Книги в читалке не переводятся.</p><p class="translation-local-note">Для больших файлов есть отдельный локальный переводчик mBART-50 — без API-ключей. <a href="https://github.com/Lina1209/mirror-my-library/tree/main/local-translator" target="_blank" rel="noopener">Инструкция по запуску на мощном компьютере</a>.</p>`;
+    <p id="translationStatus" role="status">Этот блок переводит только интерфейс. Для перевода содержимого откройте «Студию документов» → «Перевод книги или документа».</p>`;
   actions.append(toggle);
   document.querySelector(".topbar").append(panel);
   toggle.addEventListener("click", async () => {
@@ -163,6 +164,7 @@ function makePanel() {
     $("translationLanguage").dataset.loaded = "";
     await populateLanguages();
   });
+  $("translationSaveEndpoint").addEventListener("click", saveEndpoint);
   $("translationApply").addEventListener("click", applyTranslation);
   $("translationReset").addEventListener("click", () => {
     restoreOriginals();
@@ -197,6 +199,35 @@ async function populateLanguages() {
     }));
     select.value = activeLanguage;
     setStatus(error.message, true);
+  }
+}
+async function saveEndpoint() {
+  const value = cleanEndpoint($("translationEndpoint").value);
+  if (!value) { setStatus("Введите HTTPS-адрес вашего Cloudflare Worker.", true); return; }
+  if (!/^https:\/\//i.test(value)) { setStatus("Адрес должен начинаться с https://", true); return; }
+  let url;
+  try { url = new URL(value); }
+  catch { setStatus("Проверьте правильность адреса сервиса.", true); return; }
+  if (url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) {
+    setStatus("Укажите только HTTPS-адрес Worker без дополнительных путей и параметров.", true); return;
+  }
+  const button = $("translationSaveEndpoint");
+  button.disabled = true;
+  setStatus("Проверяем подключение к сервису…");
+  try {
+    const response = await fetch(value + "/languages?target=en");
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !Array.isArray(data.languages)) {
+      throw new Error(data.error || "Сервис не ответил корректно. Проверьте Worker, ключ API и ALLOWED_ORIGIN.");
+    }
+    endpoint = value;
+    saveSettings();
+    $("translationLanguage").dataset.loaded = "";
+    setStatus("Подключение работает. Адрес сохранён на этом устройстве. Теперь можно переводить документы в Студии документов.");
+  } catch (error) {
+    setStatus(error.message || "Не удалось проверить сервис. Проверьте интернет и настройки Worker.", true);
+  } finally {
+    button.disabled = false;
   }
 }
 async function applyTranslation() {

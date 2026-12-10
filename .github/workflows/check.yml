@@ -14,6 +14,18 @@ jobs:
           node-version: 22
       - name: Check local Python translator syntax
         run: python -m py_compile local-translator/app.py
+      - name: Validate Cloudflare Worker configuration
+        run: |
+          python - <<'PY'
+          import tomllib
+          with open("worker/wrangler.toml", "rb") as config_file:
+              config = tomllib.load(config_file)
+          assert config["main"] == "google-translate-worker.js"
+          limits = config["ratelimits"]
+          assert any(item["name"] == "TRANSLATE_RATE_LIMITER" and item["simple"]["limit"] == 300 and item["simple"]["period"] == 60 for item in limits)
+          PY
+      - name: Test Worker virtual translation without paid API calls
+        run: node --experimental-default-type=module tests/worker-virtual-translation.test.mjs
       - name: Check JavaScript syntax
         run: |
           node --check --input-type=module < js/app.js
@@ -21,6 +33,7 @@ jobs:
           node --check --input-type=module < js/parsers.js
           node --check --input-type=module < js/translation.js
           node --check --input-type=module < js/document-studio.js
+          node --check --input-type=module < js/document-translation.js
           node --check --input-type=module < js/reader-experience.js
           node --check --input-type=module < worker/google-translate-worker.js
           node --check service-worker.js

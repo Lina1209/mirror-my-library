@@ -12,7 +12,7 @@ ROOT=Path(__file__).resolve().parent
 DATA=Path(os.environ.get("MIRROR_TRANSLATOR_DATA",ROOT/"data"))
 JOBS=DATA/"jobs"; DB=DATA/"jobs.sqlite3"
 MODEL_NAME=os.environ.get("MBART_MODEL","facebook/mbart-large-50-many-to-many-mmt")
-MAX_UPLOAD=int(os.environ.get("MAX_UPLOAD_BYTES",str(100*1024*1024)))
+MAX_UPLOAD=int(os.environ.get("MAX_UPLOAD_BYTES",str(5*1024*1024)))
 CHUNK_LIMIT=int(os.environ.get("MAX_CHUNK_CHARS","650"))
 LANGUAGES={
 "af_ZA":"Afrikaans","ar_AR":"العربية","az_AZ":"Azerbaijani","bn_IN":"বাংলা","cs_CZ":"Čeština","de_DE":"Deutsch",
@@ -139,7 +139,7 @@ async def create_job(background:BackgroundTasks,file:UploadFile=File(...),source
     if source_lang==target_lang: raise HTTPException(400,"Исходный и целевой языки должны различаться.")
     if not file.filename or Path(file.filename).suffix.lower() not in {".txt",".text",".md"}: raise HTTPException(415,"Пока поддерживаются TXT и Markdown.")
     raw=await file.read(MAX_UPLOAD+1)
-    if len(raw)>MAX_UPLOAD: raise HTTPException(413,"Файл превышает допустимые 100 МБ.")
+    if len(raw)>MAX_UPLOAD: raise HTTPException(413,"Файл превышает допустимый лимит 5 МБ.")
     try: text=raw.decode("utf-8-sig")
     except UnicodeDecodeError: raise HTTPException(400,"Сохраните файл в кодировке UTF-8.")
     if not text.strip(): raise HTTPException(400,"Файл пустой.")

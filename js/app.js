@@ -248,7 +248,15 @@ function renderBooks() {
     label.textContent = book.progress.status === "finished" ? "Прочитано"
       : book.progress.percent ? `Прочитано ${percent(book.progress.percent)}%` : "Ещё не открывали";
 
-    card.append(cover, row, author, track, label);
+    if (book.edition?.kind === "translation") {
+      const edition = document.createElement("div");
+      edition.className = "book-edition-badge";
+      edition.textContent = "Перевод · " + (book.edition.targetLanguageName || book.edition.targetLanguage || "новая редакция");
+      edition.title = book.edition.sourceName ? "Переведено из: " + book.edition.sourceName : "Отдельная переводная редакция";
+      card.append(cover, edition, row, author, track, label);
+    } else {
+      card.append(cover, row, author, track, label);
+    }
     card.onclick = event => {
       if (!event.target.closest("button")) openBook(book.id);
     };
@@ -288,6 +296,12 @@ function showDetails(book) {
   heading.textContent = book.title;
   const info = document.createElement("p");
   info.textContent = `${book.author || "Автор не указан"} · ${book.name}`;
+  const editionInfo = document.createElement("p");
+  if (book.edition?.kind === "translation") {
+    editionInfo.className = "book-edition-detail";
+    editionInfo.textContent = "Перевод на " + (book.edition.targetLanguageName || book.edition.targetLanguage || "другой язык") +
+      (book.edition.sourceName ? " · Оригинал: " + book.edition.sourceName : "");
+  }
   const actions = document.createElement("div");
   actions.className = "modal-actions";
 
@@ -300,7 +314,7 @@ function showDetails(book) {
   const fileInfo = getBookDownloadInfo(book);
   const download = document.createElement("a");
   download.className = "secondary";
-  download.textContent = "↓ Скачать оригинал";
+  download.textContent = book.edition?.kind === "translation" ? "↓ Скачать перевод" : "↓ Скачать оригинал";
   download.href = URL.createObjectURL(new Blob([fileInfo.data], { type: fileInfo.type }));
   download.download = fileInfo.name;
   state.detailDownloadUrl = download.href;
@@ -335,7 +349,9 @@ function showDetails(book) {
   } else {
     actions.append(open, download, del);
   }
-  body.append(heading, info, actions, downloadHint);
+  body.append(heading, info);
+  if (book.edition?.kind === "translation") body.append(editionInfo);
+  body.append(actions, downloadHint);
   $("detailsDialog").showModal();
   setTimeout(() => {
     if (state.detailDownloadUrl === download.href) {
@@ -445,12 +461,12 @@ async function fileToCoverData(file) {
   return resizeCoverData(raw);
 }
 
-async function importFiles(fileList) {
+async function importFiles(fileList, editionMetadata = null) {
   let added = 0;
   const addedIds = [];
   for (const file of fileList) {
     let ext = extension(file.name);
-    if (!["fb2", "fb2.zip", "epub", "pdf", "txt", "html", "htm", "docx", "xlsx", "xls", "csv", "png", "jpg", "jpeg", "webp", "gif", "bmp"].includes(ext)) {
+    if (!["fb2", "fb2.zip", "epub", "pdf", "txt", "html", "htm", "docx", "docm", "pptx", "pptm", "xlsx", "xlsm", "odt", "ods", "odp", "xls", "csv", "png", "jpg", "jpeg", "webp", "gif", "bmp"].includes(ext)) {
       toast(`Формат не поддерживается: ${file.name}`);
       continue;
     }
@@ -467,7 +483,7 @@ async function importFiles(fileList) {
         data = new Blob([await entry.async("uint8array")], { type: "application/xml" });
         ext = "fb2";
       }
-      if (["epub", "docx", "xlsx", "xls"].includes(ext)) {
+      if (["epub", "docx", "docm", "pptx", "pptm", "xlsx", "xlsm", "odt", "ods", "odp", "xls"].includes(ext)) {
         await ensureScript(() => !!window.JSZip,
           "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js", "ZIP");
       }
@@ -481,6 +497,7 @@ async function importFiles(fileList) {
         author: metadata.author, ...(metadata.coverData ? { coverData: metadata.coverData } : {}), ext, type: file.type,
         data: await data.arrayBuffer(),
         ...(originalArchive ? { downloadData: originalArchive, downloadType: file.type || "application/zip" } : {}),
+        ...(editionMetadata ? { edition: { ...editionMetadata, createdAt: Date.now() } } : {}),
         addedAt: Date.now(), favorite: false
       });
       added++;
@@ -494,8 +511,8 @@ async function importFiles(fileList) {
   if (added) toast(`Добавлено: ${added} ${plural(added)}`);
   return addedIds;
 }
-window.addMirrorFileToLibrary = async file => {
-  const ids = await importFiles([file]);
+window.addMirrorFileToLibrary = async (file, editionMetadata = null) => {
+  const ids = await importFiles([file], editionMetadata);
   return ids[0] || null;
 };
 
