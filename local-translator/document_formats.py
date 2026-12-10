@@ -71,3 +71,41 @@ def render_package(source, output, ext, translated):
 def package_output_extension(filename):
     low=filename.lower()
     return ".fb2.zip" if low.endswith(".fb2.zip") else Path(filename).suffix.lower()
+
+
+def split_preserving_segment(value, limit=650):
+    """Split one XML text node without losing outer or inter-chunk whitespace."""
+    if limit < 100:
+        raise ValueError("Chunk limit must be at least 100.")
+    leading = value[:len(value) - len(value.lstrip())]
+    trailing = value[len(value.rstrip()):]
+    core = value.strip()
+    if not core:
+        return []
+    import re
+    words = list(re.finditer(r"\S+", core))
+    result = []
+    group_start = words[0].start()
+    group_end = words[0].end()
+    join_before = ""
+    for word in words[1:]:
+        candidate_end = word.end()
+        if len(core[group_start:candidate_end]) <= limit:
+            group_end = candidate_end
+            continue
+        result.append({
+            "text": core[group_start:group_end],
+            "join_before": join_before,
+            "prefix": leading if not result else "",
+            "suffix": "",
+        })
+        join_before = core[group_end:word.start()]
+        group_start = word.start()
+        group_end = word.end()
+    result.append({
+        "text": core[group_start:group_end],
+        "join_before": join_before,
+        "prefix": leading if not result else "",
+        "suffix": trailing,
+    })
+    return result
