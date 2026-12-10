@@ -53,10 +53,11 @@ function decodeBytes(bytes) {
   return new TextDecoder("windows-1251").decode(data);
 }
 function splitLongText(value, limit = 4500) {
-  if (value.length <= limit) return [{ text: value, before: "" }];
   const leading = value.slice(0, value.length - value.trimStart().length);
   const trailing = value.slice(value.trimEnd().length);
   const core = value.trim();
+  if (!core) return [{ text: "", before: value, after: "" }];
+  if (core.length <= limit) return [{ text: core, before: leading, after: trailing }];
   const words = [...core.matchAll(/\S+/g)];
   if (!words.length) return [{ text: value, before: "" }];
   const parts = [];
@@ -153,7 +154,10 @@ async function translateXML(raw, target, endpoint, progress) {
   const doc = parseXML(raw);
   const nodes = collectTextNodes(doc);
   await translateNodeList(nodes, target, endpoint, progress);
-  const declaration = raw.match(/^\s*(<\?xml[^?]*\?>)/i)?.[1] || "";
+  let declaration = raw.match(/^\s*(<\?xml[^?]*\?>)/i)?.[1] || "";
+  if (declaration) {
+    declaration = declaration.replace(/encoding\s*=\s*["'][^"']+["']/i, 'encoding="UTF-8"');
+  }
   const serialized = new XMLSerializer().serializeToString(doc);
   return declaration ? declaration + serialized.replace(/^\s*<\?xml[^?]*\?>/i, "") : serialized;
 }
@@ -240,8 +244,10 @@ async function buildTranslatedFile(file, target, endpoint, progress) {
 }
 function makeLibraryFile(book) {
   const isFB2Zip = /\.fb2\.zip$/i.test(book.name || "");
-  const bytes = isFB2Zip && book.downloadData ? book.downloadData : book.data;
-  return new File([bytes], book.name || (book.title + "." + book.ext), { type: book.type || mimeFor(book.name) });
+  const hasOriginalArchive = isFB2Zip && Boolean(book.downloadData);
+  const bytes = hasOriginalArchive ? book.downloadData : book.data;
+  const name = isFB2Zip && !hasOriginalArchive ? book.name.replace(/\.zip$/i, "") : book.name;
+  return new File([bytes], name || (book.title + "." + book.ext), { type: hasOriginalArchive ? "application/zip" : (book.type || mimeFor(name)) });
 }
 async function refreshLibraryOptions() {
   libraryBooks = await getAll("books");
