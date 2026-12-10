@@ -5,7 +5,7 @@ import unittest
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from document_formats import extract_package_segments, render_package
+from document_formats import extract_package_segments, render_package, split_preserving_segment
 
 
 class PackageFormatTests(unittest.TestCase):
@@ -46,6 +46,16 @@ class PackageFormatTests(unittest.TestCase):
                 self.assertEqual(entries[0].compress_type, zipfile.ZIP_STORED)
                 self.assertEqual(archive.read("OEBPS/images/cover.jpg"), b"COVER_BYTES")
                 self.assertIn("Привет, читатель.", archive.read("OEBPS/chapter.xhtml").decode("utf-8"))
+
+    def test_split_preserves_whitespace_between_translated_parts(self):
+        source = "  First sentence.\n\nSecond sentence with enough words to cross a small chunk limit.  "
+        parts = split_preserving_segment(source, limit=100)
+        self.assertEqual(parts[0]["prefix"], "  ")
+        self.assertEqual(parts[-1]["suffix"], "  ")
+        rebuilt = parts[0]["prefix"] + parts[0]["text"] + "".join(
+            part["join_before"] + part["text"] for part in parts[1:]
+        ) + parts[-1]["suffix"]
+        self.assertEqual(rebuilt, source)
 
     def test_fb2_replaces_xml_text(self):
         with tempfile.TemporaryDirectory() as tmp:
