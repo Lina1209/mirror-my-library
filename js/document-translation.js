@@ -330,7 +330,7 @@ async function translateZip(file, ext, target, source, endpoint, progress, signa
     compressionOptions: { level: 6 }, streamFiles: false
   });
   const check = await window.JSZip.loadAsync(blob);
-  if (ext === "docx" && (!check.file("[Content_Types].xml") || !check.file("word/document.xml"))) {
+  if (["docx", "docm"].includes(ext) && (!check.file("[Content_Types].xml") || !check.file("word/document.xml"))) {
     throw new Error("Не удалось проверить целостность созданного DOCX. Перевод не добавлен.");
   }
   if (ext === "epub") {
