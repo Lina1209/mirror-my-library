@@ -2,7 +2,7 @@ import { getAll } from "./db.js";
 
 const $ = id => document.getElementById(id);
 const SETTINGS_KEY = "mirror-google-translation";
-const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const LANGUAGES = [
   ["ru", "Русский"], ["kk", "Казахский"], ["en", "Английский"], ["uk", "Украинский"],
   ["de", "Немецкий"], ["fr", "Французский"], ["es", "Испанский"], ["it", "Итальянский"],
