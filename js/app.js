@@ -466,7 +466,7 @@ async function importFiles(fileList, editionMetadata = null) {
   const addedIds = [];
   for (const file of fileList) {
     let ext = extension(file.name);
-    if (!["fb2", "fb2.zip", "epub", "pdf", "txt", "html", "htm", "docx", "xlsx", "xls", "csv", "png", "jpg", "jpeg", "webp", "gif", "bmp"].includes(ext)) {
+    if (!["fb2", "fb2.zip", "epub", "pdf", "txt", "html", "htm", "docx", "docm", "pptx", "pptm", "xlsx", "xlsm", "odt", "ods", "odp", "xls", "csv", "png", "jpg", "jpeg", "webp", "gif", "bmp"].includes(ext)) {
       toast(`Формат не поддерживается: ${file.name}`);
       continue;
     }
@@ -483,7 +483,7 @@ async function importFiles(fileList, editionMetadata = null) {
         data = new Blob([await entry.async("uint8array")], { type: "application/xml" });
         ext = "fb2";
       }
-      if (["epub", "docx", "xlsx", "xls"].includes(ext)) {
+      if (["epub", "docx", "docm", "pptx", "pptm", "xlsx", "xlsm", "odt", "ods", "odp", "xls"].includes(ext)) {
         await ensureScript(() => !!window.JSZip,
           "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js", "ZIP");
       }

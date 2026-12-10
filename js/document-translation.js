@@ -55,6 +55,14 @@ function mimeFor(name) {
   const ext = extension(name);
   return ({
     docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    docm: "application/vnd.ms-word.document.macroEnabled.12",
+    pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    pptm: "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
+    xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    xlsm: "application/vnd.ms-excel.sheet.macroEnabled.12",
+    odt: "application/vnd.oasis.opendocument.text",
+    ods: "application/vnd.oasis.opendocument.spreadsheet",
+    odp: "application/vnd.oasis.opendocument.presentation",
     epub: "application/epub+zip", fb2: "application/xml", "fb2.zip": "application/zip",
     txt: "text/plain", html: "text/html", htm: "text/html"
   })[ext] || "application/octet-stream";
@@ -123,7 +131,7 @@ function normalizeFB2Entities(raw) {
     return decoded !== entity ? decoded : entity.replace("&", "&amp;");
   });
 }
-function collectTextNodes(root) {
+function collectTextNodes(root, onlyTextElements = false) {
   const nodes = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let node;
@@ -132,6 +140,11 @@ function collectTextNodes(root) {
     const parent = node.parentElement;
     if (!parent || parent.closest("script,style,noscript,svg,math")) continue;
     if (["instrText", "delText", "script", "style"].includes(parent.localName)) continue;
+    if (onlyTextElements && parent.localName !== "t") continue;
+    const value = node.nodeValue.trim();
+    if (value.length < 2 || !/\p{L}/u.test(value)) continue;
+    if (/^(https?:\/\/|mailto:)\S+$/i.test(value)) continue;
+    if (/^[\d\s.,:;/%+−\-–—#№]+$/u.test(value)) continue;
     nodes.push(node);
   }
   return nodes;
@@ -222,17 +235,17 @@ async function translateNodeList(nodes, target, source, endpoint, progress, sign
   }
   return true;
 }
-async function translateXML(raw, target, source, endpoint, progress, signal, bodyOnly = false) {
+async function translateXML(raw, target, source, endpoint, progress, signal, bodyOnly = false, onlyTextElements = false) {
   const doc = parseXML(raw);
   if (bodyOnly) {
     const bodies = [...doc.getElementsByTagName("body")];
     if (!bodies.length) throw new Error("В FB2 не найден раздел основного текста.");
     const results = await Promise.all(bodies.map(body =>
-      translateNodeList(collectTextNodes(body), target, source, endpoint, progress, signal)
+      translateNodeList(collectTextNodes(body, onlyTextElements), target, source, endpoint, progress, signal)
     ));
     if (!results.some(Boolean)) return null;
   } else {
-    if (!await translateNodeList(collectTextNodes(doc), target, source, endpoint, progress, signal)) return null;
+    if (!await translateNodeList(collectTextNodes(doc, onlyTextElements), target, source, endpoint, progress, signal)) return null;
   }
   let declaration = raw.match(/^\s*(<\?xml[^?]*\?>)/i)?.[1] || "";
   if (declaration) declaration = declaration.replace(/encoding\s*=\s*["'][^"']+["']/i, 'encoding="UTF-8"');
@@ -266,9 +279,20 @@ async function translateZip(file, ext, target, source, endpoint, progress, signa
   const archive = await window.JSZip.loadAsync(await file.arrayBuffer());
   const names = Object.keys(archive.files);
   let candidates = [];
-  if (ext === "docx") {
+  if (ext === "docx" || ext === "docm") {
     candidates = names.filter(name => /^word\/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$/i.test(name));
-    if (!archive.file("word/document.xml")) throw new Error("В DOCX не найден основной документ.");
+    if (!archive.file("word/document.xml")) throw new Error("В документе Word не найден основной XML-файл.");
+  } else if (ext === "pptx" || ext === "pptm") {
+    candidates = names.filter(name => /^ppt\/(slides\/slide\d+|notesSlides\/notesSlide\d+|charts\/chart\d+|diagrams\/(data|drawing)\d+)\.xml$/i.test(name));
+    if (!archive.file("ppt/presentation.xml")) throw new Error("В презентации не найден основной файл.");
+  } else if (ext === "xlsx" || ext === "xlsm") {
+    candidates = names.filter(name => /^xl\/(sharedStrings|worksheets\/sheet\d+)\.xml$/i.test(name));
+    if (!archive.file("xl/workbook.xml")) throw new Error("В таблице не найден файл книги Excel.");
+  } else if (["odt", "ods", "odp"].includes(ext)) {
+    if (names[0] !== "mimetype" || !archive.file("content.xml")) {
+      throw new Error("Структура OpenDocument повреждена: mimetype должен быть первым, а content.xml — присутствовать.");
+    }
+    candidates = names.filter(name => ["content.xml", "styles.xml"].includes(name));
   } else if (ext === "epub") {
     candidates = names.filter(name => /\.(xhtml|html|htm|ncx)$/i.test(name));
     if (archive.file("mimetype") && names[0] !== "mimetype") throw new Error("Структура EPUB повреждена: файл mimetype должен быть первым.");
@@ -286,7 +310,7 @@ async function translateZip(file, ext, target, source, endpoint, progress, signa
     if (ext === "fb2.zip") raw = normalizeFB2Entities(raw);
     const translated = await translateXML(raw, target, source, endpoint, value => {
       progress?.(Math.round((completed + value / 100) * 100 / candidates.length));
-    }, signal, ext === "fb2.zip");
+    }, signal, ext === "fb2.zip", ext === "xlsx" || ext === "xlsm");
     if (translated !== null) {
       archive.file(name, translated);
       translatedEntries++;
@@ -297,6 +321,9 @@ async function translateZip(file, ext, target, source, endpoint, progress, signa
   if (!translatedEntries) throw new Error("В документе не найден текст для перевода.");
   if (ext === "epub" && archive.file("mimetype")) {
     archive.file("mimetype", "application/epub+zip", { compression: "STORE" });
+  }
+  if (["odt", "ods", "odp"].includes(ext) && archive.file("mimetype")) {
+    archive.file("mimetype", MIME[ext], { compression: "STORE" });
   }
   const blob = await archive.generateAsync({
     type: "blob", mimeType: mimeFor(file.name), compression: "DEFLATE",
@@ -311,13 +338,24 @@ async function translateZip(file, ext, target, source, endpoint, progress, signa
       throw new Error("Не удалось проверить структуру созданного EPUB. Перевод не добавлен.");
     }
   }
+  if (["pptx", "pptm"].includes(ext) && !check.file("ppt/presentation.xml")) {
+    throw new Error("Не удалось проверить структуру созданной презентации. Перевод не добавлен.");
+  }
+  if (["xlsx", "xlsm"].includes(ext) && !check.file("xl/workbook.xml")) {
+    throw new Error("Не удалось проверить структуру созданной таблицы. Перевод не добавлен.");
+  }
+  if (["odt", "ods", "odp"].includes(ext)) {
+    if (!check.file("content.xml") || await check.file("mimetype").async("string") !== MIME[ext]) {
+      throw new Error("Не удалось проверить структуру созданного OpenDocument. Перевод не добавлен.");
+    }
+  }
   return blob;
 }
 async function buildTranslatedFile(file, target, source, endpoint, progress, signal) {
   const ext = extension(file.name);
   if (ext === "pdf") throw new Error("PDF пока не поддерживается для перевода с сохранением исходного макета. Оригинал не изменён.");
   let blob;
-  if (["docx", "epub", "fb2.zip"].includes(ext)) {
+  if (["docx", "docm", "pptx", "pptm", "xlsx", "xlsm", "odt", "ods", "odp", "epub", "fb2.zip"].includes(ext)) {
     blob = await translateZip(file, ext, target, source, endpoint, progress, signal);
   } else if (ext === "fb2") {
     const raw = normalizeFB2Entities(decodeBytes(await file.arrayBuffer()));
@@ -371,7 +409,7 @@ async function refreshLibraryOptions() {
   const previous = select.value;
   select.replaceChildren(new Option("Выберите книгу…", ""));
   const supported = libraryBooks.filter(book =>
-    ["docx", "epub", "fb2", "txt", "html", "htm"].includes(book.ext) ||
+    ["docx", "docm", "pptx", "pptm", "xlsx", "xlsm", "odt", "ods", "odp", "epub", "fb2", "txt", "html", "htm"].includes(book.ext) ||
     /\.fb2\.zip$/i.test(book.name || "")
   );
   for (const book of supported) {
@@ -460,8 +498,8 @@ function setup() {
     }
     const ext = extension(file.name);
     if (ext === "pdf") { say("PDF пока не поддерживается для перевода с сохранением исходного макета. Оригинал не изменён.", true); return; }
-    if (!["docx", "epub", "fb2", "fb2.zip", "html", "htm", "txt"].includes(ext)) {
-      say("Этот формат пока не поддерживается. Выберите DOCX, EPUB, FB2, FB2.ZIP, HTML или TXT.", true);
+    if (!["docx", "docm", "pptx", "pptm", "xlsx", "xlsm", "odt", "ods", "odp", "epub", "fb2", "fb2.zip", "html", "htm", "txt"].includes(ext)) {
+      say("Поддерживаются DOCX/DOCM, PPTX/PPTM, XLSX/XLSM, ODT/ODS/ODP, EPUB, FB2, FB2.ZIP, HTML и TXT.", true);
       return;
     }
     const target = $("documentTranslationTarget")?.value || "ru";

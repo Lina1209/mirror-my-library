@@ -110,7 +110,7 @@ async function epubCoverData(zip, opf, opfPath) {
 
 export async function extractMetadata(file, ext) {
   const fallback = {
-    title: String(file.name || "Без названия").replace(/\.(fb2|epub|pdf|txt|html?|zip|docx?|xlsx?|csv)$/i, ""),
+    title: String(file.name || "Без названия").replace(/\.(fb2|epub|pdf|txt|html?|zip|docx?|docm|pptx|pptm|xlsx?|xlsm|odt|ods|odp|csv)$/i, ""),
     author: "Автор не указан"
   };
 
