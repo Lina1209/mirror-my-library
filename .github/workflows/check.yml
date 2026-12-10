@@ -24,6 +24,8 @@ jobs:
           limits = config["ratelimits"]
           assert any(item["name"] == "TRANSLATE_RATE_LIMITER" and item["simple"]["limit"] == 300 and item["simple"]["period"] == 60 for item in limits)
           PY
+      - name: Test Worker virtual translation without paid API calls
+        run: node --experimental-default-type=module tests/worker-virtual-translation.test.mjs
       - name: Check JavaScript syntax
         run: |
           node --check --input-type=module < js/app.js
