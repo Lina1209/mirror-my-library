@@ -323,7 +323,7 @@ async function translateZip(file, ext, target, source, endpoint, progress, signa
     archive.file("mimetype", "application/epub+zip", { compression: "STORE" });
   }
   if (["odt", "ods", "odp"].includes(ext) && archive.file("mimetype")) {
-    archive.file("mimetype", MIME[ext], { compression: "STORE" });
+    archive.file("mimetype", mimeFor(file.name), { compression: "STORE" });
   }
   const blob = await archive.generateAsync({
     type: "blob", mimeType: mimeFor(file.name), compression: "DEFLATE",
@@ -345,7 +345,7 @@ async function translateZip(file, ext, target, source, endpoint, progress, signa
     throw new Error("Не удалось проверить структуру созданной таблицы. Перевод не добавлен.");
   }
   if (["odt", "ods", "odp"].includes(ext)) {
-    if (!check.file("content.xml") || await check.file("mimetype").async("string") !== MIME[ext]) {
+    if (!check.file("content.xml") || await check.file("mimetype").async("string") !== mimeFor(file.name)) {
       throw new Error("Не удалось проверить структуру созданного OpenDocument. Перевод не добавлен.");
     }
   }
