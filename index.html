@@ -31,7 +31,7 @@
 </script>
 <script type="module" src="js/app.js"></script>
 <script type="module" src="js/reader-experience.js"></script>
-<script type="module" src="js/translation.js"></script><script type="module" src="js/document-studio.js"></script>
+<script type="module" src="js/translation.js"></script><script type="module" src="js/document-studio.js"></script><script type="module" src="js/document-translation.js"></script>
 </head>
 <body>
 <header class="topbar"><a class="brand" href="./" aria-label="Моя библиотека"><span class="brand-mark">M</span><span><b>©Mirror</b><small>личное книжное пространство</small></span></a>
@@ -73,7 +73,25 @@
       <div class="studio-preview-empty">Предпросмотр появится здесь</div>
     </div>
   </div>
-  <div class="studio-card"><h2>2. OCR и извлечение текста (дополнительный инструмент)</h2><p>Поддерживаются PDF и изображения для OCR; DOCX, XLSX, XLS и CSV для документов и таблиц; FB2, EPUB, TXT, HTML и RTF для открытия и редактирования текста.</p><input id="studioFile" type="file" accept=".pdf,.docx,.xlsx,.xls,.csv,.fb2,.fb2.zip,.epub,.txt,.md,.log,.json,.xml,.html,.htm,.rtf,image/*">
+  <div class="studio-card" id="documentTranslationCard">
+    <h2>2. Перевод книги или документа — отдельная редакция</h2>
+    <p>Переводим текст внутри DOCX, EPUB, FB2, FB2.ZIP, HTML или TXT. Структура файла, стили, таблицы, изображения и обложки сохраняются настолько, насколько это позволяет исходный формат. Оригинал не изменяется.</p>
+    <div class="studio-preview-toolbar">
+      <label>Книга из библиотеки
+        <select id="documentTranslationBook"><option value="">Выберите книгу из библиотеки…</option></select>
+      </label>
+      <button id="documentTranslationRefresh" class="secondary" type="button">↻ Обновить список</button>
+    </div>
+    <label class="studio-label" for="documentTranslationFile">Или выберите файл на устройстве</label>
+    <input id="documentTranslationFile" type="file" accept=".docx,.epub,.fb2,.zip,.fb2.zip,.html,.htm,.txt">
+    <label class="studio-label" for="documentTranslationTarget">Перевести на язык</label>
+    <select id="documentTranslationTarget"></select>
+    <button id="documentTranslationStart" class="primary" type="button">Перевести и сохранить отдельную редакцию</button>
+    <progress id="documentTranslationProgress" max="100" value="0"></progress>
+    <p id="documentTranslationStatus" role="status" aria-live="polite">Оригинал останется в библиотеке. Перевод будет добавлен отдельным файлом.</p>
+    <p class="small">Для работы укажите адрес защищённого Cloudflare Worker в верхнем меню «🌐 Перевод». Текст документа отправляется через этот сервис в Google Cloud Translation. Не используйте этот режим для конфиденциальных документов. PDF пока не переводится с сохранением исходного макета.</p>
+  </div>
+  <div class="studio-card"><h2>3. OCR и извлечение текста (дополнительный инструмент)</h2><p>Поддерживаются PDF и изображения для OCR; DOCX, XLSX, XLS и CSV для документов и таблиц; FB2, EPUB, TXT, HTML и RTF для открытия и редактирования текста.</p><input id="studioFile" type="file" accept=".pdf,.docx,.xlsx,.xls,.csv,.fb2,.fb2.zip,.epub,.txt,.md,.log,.json,.xml,.html,.htm,.rtf,image/*">
     <label class="studio-label">Язык распознавания <select id="studioLanguage"><option value="rus+eng">Русский + английский</option><option value="rus">Русский</option><option value="eng">Английский</option><option value="deu">Немецкий</option><option value="fra">Французский</option><option value="spa">Испанский</option><option value="ita">Итальянский</option><option value="por">Португальский</option><option value="tur">Турецкий</option><option value="kaz">Казахский</option></select></label>
     <button id="studioRecognize" class="primary">Открыть документ / распознать</button><progress id="studioProgress" max="100" value="0"></progress><p id="studioStatus" role="status">Выберите документ или скан.</p></div>
   <div class="studio-card"><div class="studio-editor-head"><h2>3. Редактор документа</h2><div class="studio-tools">
