@@ -189,7 +189,7 @@ async function translateStrings(strings, target, source, endpoint, progress, sig
         throw new Error(data.error || "Сервис перевода ответил ошибкой " + response.status + ".");
       }
       const retryAfter = Number(response.headers.get("Retry-After") || 0) * 1000;
-      await wait(Math.min(30000, Math.max(650 * (attempt + 1), retryAfter)), signal);
+      await wait(Math.min(60000, Math.max(650 * (attempt + 1), retryAfter)), signal);
     }
     if (!response?.ok) throw new Error(data?.error || "Не удалось получить перевод после повторных попыток.");
     if (!Array.isArray(data.translations) || data.translations.length !== batch.length) {
