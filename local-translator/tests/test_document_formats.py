@@ -48,8 +48,9 @@ class PackageFormatTests(unittest.TestCase):
                 self.assertIn("Привет, читатель.", archive.read("OEBPS/chapter.xhtml").decode("utf-8"))
 
     def test_split_preserves_whitespace_between_translated_parts(self):
-        source = "  First sentence.\n\nSecond sentence with enough words to cross a small chunk limit.  "
+        source = "  " + ("First sentence with several words.  " * 5) + "Last sentence.  "
         parts = split_preserving_segment(source, limit=100)
+        self.assertGreater(len(parts), 1)
         self.assertEqual(parts[0]["prefix"], "  ")
         self.assertEqual(parts[-1]["suffix"], "  ")
         rebuilt = parts[0]["prefix"] + parts[0]["text"] + "".join(
