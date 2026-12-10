@@ -296,6 +296,12 @@ function showDetails(book) {
   heading.textContent = book.title;
   const info = document.createElement("p");
   info.textContent = `${book.author || "Автор не указан"} · ${book.name}`;
+  const editionInfo = document.createElement("p");
+  if (book.edition?.kind === "translation") {
+    editionInfo.className = "book-edition-detail";
+    editionInfo.textContent = "Перевод на " + (book.edition.targetLanguageName || book.edition.targetLanguage || "другой язык") +
+      (book.edition.sourceName ? " · Оригинал: " + book.edition.sourceName : "");
+  }
   const actions = document.createElement("div");
   actions.className = "modal-actions";
 
@@ -308,7 +314,7 @@ function showDetails(book) {
   const fileInfo = getBookDownloadInfo(book);
   const download = document.createElement("a");
   download.className = "secondary";
-  download.textContent = "↓ Скачать оригинал";
+  download.textContent = book.edition?.kind === "translation" ? "↓ Скачать перевод" : "↓ Скачать оригинал";
   download.href = URL.createObjectURL(new Blob([fileInfo.data], { type: fileInfo.type }));
   download.download = fileInfo.name;
   state.detailDownloadUrl = download.href;
@@ -343,7 +349,9 @@ function showDetails(book) {
   } else {
     actions.append(open, download, del);
   }
-  body.append(heading, info, actions, downloadHint);
+  body.append(heading, info);
+  if (book.edition?.kind === "translation") body.append(editionInfo);
+  body.append(actions, downloadHint);
   $("detailsDialog").showModal();
   setTimeout(() => {
     if (state.detailDownloadUrl === download.href) {
