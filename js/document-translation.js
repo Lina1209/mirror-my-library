@@ -278,6 +278,7 @@ async function translateZip(file, ext, target, source, endpoint, progress, signa
   await ensureJSZip();
   const archive = await window.JSZip.loadAsync(await file.arrayBuffer());
   const names = Object.keys(archive.files);
+  const firstFile = names.find(name => !archive.files[name].dir);
   let candidates = [];
   if (ext === "docx" || ext === "docm") {
     candidates = names.filter(name => /^word\/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$/i.test(name));
@@ -289,13 +290,13 @@ async function translateZip(file, ext, target, source, endpoint, progress, signa
     candidates = names.filter(name => /^xl\/(sharedStrings|worksheets\/sheet\d+)\.xml$/i.test(name));
     if (!archive.file("xl/workbook.xml")) throw new Error("В таблице не найден файл книги Excel.");
   } else if (["odt", "ods", "odp"].includes(ext)) {
-    if (names[0] !== "mimetype" || !archive.file("content.xml")) {
+    if (firstFile !== "mimetype" || !archive.file("content.xml")) {
       throw new Error("Структура OpenDocument повреждена: mimetype должен быть первым, а content.xml — присутствовать.");
     }
     candidates = names.filter(name => ["content.xml", "styles.xml"].includes(name));
   } else if (ext === "epub") {
     candidates = names.filter(name => /\.(xhtml|html|htm|ncx)$/i.test(name));
-    if (archive.file("mimetype") && names[0] !== "mimetype") throw new Error("Структура EPUB повреждена: файл mimetype должен быть первым.");
+    if (archive.file("mimetype") && firstFile !== "mimetype") throw new Error("Структура EPUB повреждена: файл mimetype должен быть первым.");
   } else if (ext === "fb2.zip") {
     candidates = names.filter(name => /\.fb2$/i.test(name) && !archive.files[name].dir);
   }
