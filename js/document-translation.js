@@ -1,46 +1,71 @@
 import { getAll } from "./db.js";
 
 const $ = id => document.getElementById(id);
-const ENDPOINT_KEY = "mirror-google-translation";
-const TARGETS = [
-  ["ru", "Русский"], ["kk", "Қазақша"], ["en", "English"], ["uk", "Українська"],
-  ["de", "Deutsch"], ["fr", "Français"], ["es", "Español"], ["it", "Italiano"],
-  ["tr", "Türkçe"], ["pl", "Polski"], ["zh-CN", "中文"], ["ja", "日本語"],
-  ["ar", "العربية"], ["pt", "Português"], ["nl", "Nederlands"]
+const SETTINGS_KEY = "mirror-google-translation";
+const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const LANGUAGES = [
+  ["ru", "Русский"], ["kk", "Казахский"], ["en", "Английский"], ["uk", "Украинский"],
+  ["de", "Немецкий"], ["fr", "Французский"], ["es", "Испанский"], ["it", "Итальянский"],
+  ["tr", "Турецкий"], ["pl", "Польский"], ["zh-CN", "Китайский (упрощённый)"],
+  ["ja", "Японский"], ["ar", "Арабский"], ["pt", "Португальский"], ["nl", "Нидерландский"]
 ];
 let libraryBooks = [];
 let selectedFile = null;
 let busy = false;
+let activeController = null;
 
 function say(message, error = false) {
   const node = $("documentTranslationStatus");
-  if (node) {
-    node.textContent = message;
-    node.dataset.error = error ? "true" : "false";
-  }
+  if (!node) return;
+  node.textContent = message;
+  node.dataset.error = error ? "true" : "false";
+}
+function phase(message, detail, value) {
+  if ($("documentTranslationPhase")) $("documentTranslationPhase").textContent = message;
+  if ($("documentTranslationProgressDetail")) $("documentTranslationProgressDetail").textContent = detail;
+  if ($("documentTranslationPercent")) $("documentTranslationPercent").textContent = Math.round(value) + "%";
+  if ($("documentTranslationProgress")) $("documentTranslationProgress").value = Math.max(0, Math.min(100, value));
+}
+function updateSteps(current) {
+  document.querySelectorAll(".translation-steps li").forEach((item, index) => {
+    item.classList.toggle("is-current", index === current - 1);
+    item.classList.toggle("is-complete", index < current - 1);
+  });
 }
 function getEndpoint() {
   try {
-    const settings = JSON.parse(localStorage.getItem(ENDPOINT_KEY) || "{}");
+    const settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
     return String(settings.endpoint || "").trim().replace(/\/+$/, "");
   } catch { return ""; }
 }
-function getExtension(name) {
+function validateEndpoint(value) {
+  let url;
+  try { url = new URL(value); } catch { throw new Error("Не удалось прочитать адрес сервиса. Проверьте адрес в разделе «Перевод»."); }
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) {
+    throw new Error("Для безопасности укажите HTTPS-адрес Worker без логина, пароля, параметров и дополнительных путей.");
+  }
+  return url.origin;
+}
+function extension(name) {
   const lower = String(name || "").toLowerCase();
   if (lower.endsWith(".fb2.zip")) return "fb2.zip";
   return lower.split(".").pop() || "";
 }
 function mimeFor(name) {
-  const ext = getExtension(name);
+  const ext = extension(name);
   return ({
     docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    epub: "application/epub+zip",
-    fb2: "application/xml",
-    "fb2.zip": "application/zip",
-    txt: "text/plain",
-    html: "text/html",
-    htm: "text/html"
+    epub: "application/epub+zip", fb2: "application/xml", "fb2.zip": "application/zip",
+    txt: "text/plain", html: "text/html", htm: "text/html"
   })[ext] || "application/octet-stream";
+}
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + " Б";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + " КБ";
+  return (bytes / (1024 * 1024)).toFixed(1) + " МБ";
+}
+function languageName(code) {
+  return LANGUAGES.find(([value]) => value === code)?.[1] || code;
 }
 function decodeBytes(bytes) {
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -58,25 +83,26 @@ function splitLongText(value, limit = 4500) {
   const core = value.trim();
   if (!core) return [{ text: "", before: value, after: "" }];
   if (core.length <= limit) return [{ text: core, before: leading, after: trailing }];
-  const words = [...core.matchAll(/\S+/g)];
-  if (!words.length) return [{ text: value, before: "" }];
   const parts = [];
-  let start = words[0].index;
-  let end = words[0].index + words[0][0].length;
+  let cursor = 0;
   let before = leading;
-  for (const word of words.slice(1)) {
-    const wordStart = word.index;
-    const wordEnd = wordStart + word[0].length;
-    if (wordEnd - start <= limit) {
-      end = wordEnd;
-      continue;
+  while (cursor < core.length) {
+    let end = Math.min(cursor + limit, core.length);
+    if (end < core.length) {
+      const whitespace = core.lastIndexOf(" ", end);
+      const newline = core.lastIndexOf("\n", end);
+      const splitAt = Math.max(whitespace, newline);
+      if (splitAt > cursor + Math.floor(limit * 0.55)) end = splitAt;
+      if (end > 0 && /[\uD800-\uDBFF]/.test(core[end - 1])) end--;
     }
-    parts.push({ text: core.slice(start, end), before });
-    before = core.slice(end, wordStart);
-    start = wordStart;
-    end = wordEnd;
+    const text = core.slice(cursor, end);
+    if (!text) throw new Error("Не удалось разделить слишком длинный текстовый фрагмент.");
+    parts.push({ text, before });
+    let next = end;
+    while (next < core.length && /\s/.test(core[next])) next++;
+    before = core.slice(end, next);
+    cursor = next;
   }
-  parts.push({ text: core.slice(start, end), before });
   parts[parts.length - 1].after = trailing;
   return parts;
 }
@@ -97,42 +123,67 @@ function normalizeFB2Entities(raw) {
     return decoded !== entity ? decoded : entity.replace("&", "&amp;");
   });
 }
-function collectTextNodes(doc) {
+function collectTextNodes(root) {
   const nodes = [];
-  const walker = doc.createTreeWalker(doc, NodeFilter.SHOW_TEXT);
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let node;
   while ((node = walker.nextNode())) {
     if (!node.nodeValue || !node.nodeValue.trim()) continue;
     const parent = node.parentElement;
     if (!parent || parent.closest("script,style,noscript,svg,math")) continue;
-    if (["instrText", "script", "style"].includes(parent.localName)) continue;
+    if (["instrText", "delText", "script", "style"].includes(parent.localName)) continue;
     nodes.push(node);
   }
   return nodes;
 }
-async function translateStrings(strings, target, endpoint, progress) {
+async function wait(ms, signal) {
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => {
+      clearTimeout(timer);
+      reject(new DOMException("Перевод отменён.", "AbortError"));
+    }, { once: true });
+  });
+}
+async function translateStrings(strings, target, source, endpoint, progress, signal) {
   const output = [];
   let offset = 0;
   while (offset < strings.length) {
+    if (signal?.aborted) throw new DOMException("Перевод отменён.", "AbortError");
     const batch = [];
     let chars = 0;
     while (offset < strings.length && batch.length < 80) {
       const value = strings[offset];
       if (batch.length && chars + value.length > 28000) break;
-      if (value.length > 5000) throw new Error("Один текстовый фрагмент превышает лимит 5000 символов.");
+      if (value.length > 5000) throw new Error("Один текстовый фрагмент превышает лимит сервиса перевода.");
       batch.push(value);
       chars += value.length;
       offset++;
     }
-    const response = await fetch(endpoint + "/translate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ target, contents: batch })
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || "Сервис перевода ответил ошибкой " + response.status + ".");
+    let response;
+    let data;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        response = await fetch(endpoint + "/translate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ target, ...(source ? { source } : {}), contents: batch }),
+          signal
+        });
+        data = await response.json().catch(() => ({}));
+        if (response.ok) break;
+        if (![429, 500, 502, 503, 504].includes(response.status) || attempt === 2) {
+          throw new Error(data.error || "Сервис перевода ответил ошибкой " + response.status + ".");
+        }
+      } catch (error) {
+        if (error.name === "AbortError") throw error;
+        if (attempt === 2) throw new Error(error.message || "Не удалось связаться с сервисом перевода.");
+      }
+      await wait(650 * (attempt + 1), signal);
+    }
+    if (!response?.ok) throw new Error(data?.error || "Не удалось получить перевод после повторных попыток.");
     if (!Array.isArray(data.translations) || data.translations.length !== batch.length) {
-      throw new Error("Сервис вернул неполный результат перевода.");
+      throw new Error("Сервис вернул неполный перевод. Исходный файл сохранён без изменений.");
     }
     for (const item of data.translations) {
       const html = new DOMParser().parseFromString(String(item.translatedText || ""), "text/html");
@@ -142,14 +193,14 @@ async function translateStrings(strings, target, endpoint, progress) {
   }
   return output;
 }
-async function translateNodeList(nodes, target, endpoint, progress) {
+async function translateNodeList(nodes, target, source, endpoint, progress, signal) {
   const records = nodes.map(node => ({ node, parts: splitLongText(node.nodeValue) }));
-  const flat = records.flatMap(record => record.parts.map(part => part.text));
+  const flat = records.flatMap(record => record.parts.map(part => part.text)).filter(Boolean);
   if (!flat.length) return false;
-  const translated = await translateStrings(flat, target, endpoint, progress);
+  const translated = await translateStrings(flat, target, source, endpoint, progress, signal);
   let cursor = 0;
   for (const record of records) {
-    const results = record.parts.map(() => translated[cursor++]);
+    const results = record.parts.map(part => part.text ? translated[cursor++] : "");
     const first = record.parts[0];
     const last = record.parts[record.parts.length - 1];
     let rebuilt = (first.before || "") + (results[0] || "");
@@ -161,26 +212,32 @@ async function translateNodeList(nodes, target, endpoint, progress) {
   }
   return true;
 }
-async function translateXML(raw, target, endpoint, progress) {
+async function translateXML(raw, target, source, endpoint, progress, signal, bodyOnly = false) {
   const doc = parseXML(raw);
-  const nodes = collectTextNodes(doc);
-  if (!await translateNodeList(nodes, target, endpoint, progress)) return null;
-  let declaration = raw.match(/^\s*(<\?xml[^?]*\?>)/i)?.[1] || "";
-  if (declaration) {
-    declaration = declaration.replace(/encoding\s*=\s*["'][^"']+["']/i, 'encoding="UTF-8"');
+  if (bodyOnly) {
+    const bodies = [...doc.getElementsByTagName("body")];
+    if (!bodies.length) throw new Error("В FB2 не найден раздел основного текста.");
+    const results = await Promise.all(bodies.map(body =>
+      translateNodeList(collectTextNodes(body), target, source, endpoint, progress, signal)
+    ));
+    if (!results.some(Boolean)) return null;
+  } else {
+    if (!await translateNodeList(collectTextNodes(doc), target, source, endpoint, progress, signal)) return null;
   }
+  let declaration = raw.match(/^\s*(<\?xml[^?]*\?>)/i)?.[1] || "";
+  if (declaration) declaration = declaration.replace(/encoding\s*=\s*["'][^"']+["']/i, 'encoding="UTF-8"');
   const serialized = new XMLSerializer().serializeToString(doc);
   return declaration ? declaration + serialized.replace(/^\s*<\?xml[^?]*\?>/i, "") : serialized;
 }
-async function translateHTML(raw, target, endpoint, progress) {
+async function translateHTML(raw, target, source, endpoint, progress, signal) {
   const doc = new DOMParser().parseFromString(raw, "text/html");
-  if (!await translateNodeList(collectTextNodes(doc), target, endpoint, progress)) return null;
+  if (!await translateNodeList(collectTextNodes(doc), target, source, endpoint, progress, signal)) return null;
   return "<!doctype html>\n" + doc.documentElement.outerHTML;
 }
-async function translateText(raw, target, endpoint, progress) {
+async function translateText(raw, target, source, endpoint, progress, signal) {
   const wrapper = document.implementation.createHTMLDocument("");
   const textNode = wrapper.createTextNode(raw);
-  if (!await translateNodeList([textNode], target, endpoint, progress)) return null;
+  if (!await translateNodeList([textNode], target, source, endpoint, progress, signal)) return null;
   return textNode.nodeValue;
 }
 async function ensureJSZip() {
@@ -194,68 +251,78 @@ async function ensureJSZip() {
   });
   if (!window.JSZip) throw new Error("Библиотека ZIP не запустилась.");
 }
-async function translateZip(file, ext, target, endpoint, progress) {
+async function translateZip(file, ext, target, source, endpoint, progress, signal) {
   await ensureJSZip();
   const archive = await window.JSZip.loadAsync(await file.arrayBuffer());
   const names = Object.keys(archive.files);
   let candidates = [];
   if (ext === "docx") {
     candidates = names.filter(name => /^word\/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$/i.test(name));
+    if (!archive.file("word/document.xml")) throw new Error("В DOCX не найден основной документ.");
   } else if (ext === "epub") {
-    candidates = names.filter(name => /\.(xhtml|html|htm|ncx|opf)$/i.test(name));
+    candidates = names.filter(name => /\.(xhtml|html|htm)$/i.test(name));
+    if (archive.file("mimetype") && names[0] !== "mimetype") throw new Error("Структура EPUB повреждена: файл mimetype должен быть первым.");
   } else if (ext === "fb2.zip") {
-    candidates = names.filter(name => /\.fb2$/i.test(name) && !archive.files[name].dir).slice(0, 1);
+    candidates = names.filter(name => /\.fb2$/i.test(name) && !archive.files[name].dir);
   }
   if (!candidates.length) throw new Error("В архиве не найдены поддерживаемые текстовые части.");
   let completed = 0;
   let translatedEntries = 0;
   for (const name of candidates) {
+    if (signal?.aborted) throw new DOMException("Перевод отменён.", "AbortError");
     const entry = archive.file(name);
     if (!entry) continue;
     let raw = ext === "fb2.zip" ? decodeBytes(await entry.async("uint8array")) : await entry.async("string");
     if (ext === "fb2.zip") raw = normalizeFB2Entities(raw);
-    const translated = await translateXML(raw, target, endpoint, value => {
+    const translated = await translateXML(raw, target, source, endpoint, value => {
       progress?.(Math.round((completed + value / 100) * 100 / candidates.length));
-    });
+    }, signal, ext === "fb2.zip");
     if (translated !== null) {
       archive.file(name, translated);
       translatedEntries++;
     }
     completed++;
+    progress?.(Math.round(completed * 100 / candidates.length));
   }
-  if (!translatedEntries) throw new Error("В файле не найден текст для перевода.");
+  if (!translatedEntries) throw new Error("В документе не найден текст для перевода.");
   if (ext === "epub" && archive.file("mimetype")) {
     archive.file("mimetype", "application/epub+zip", { compression: "STORE" });
   }
-  return archive.generateAsync({
-    type: "blob",
-    mimeType: mimeFor(file.name),
-    compression: "DEFLATE",
-    compressionOptions: { level: 6 }
+  const blob = await archive.generateAsync({
+    type: "blob", mimeType: mimeFor(file.name), compression: "DEFLATE",
+    compressionOptions: { level: 6 }, streamFiles: false
   });
-}
-async function buildTranslatedFile(file, target, endpoint, progress) {
-  const ext = getExtension(file.name);
-  if (ext === "pdf") {
-    throw new Error("PDF пока не поддерживается для перевода с сохранением исходной вёрстки. Не буду создавать файл с изменённым или потерянным макетом.");
+  const check = await window.JSZip.loadAsync(blob);
+  if (ext === "docx" && (!check.file("[Content_Types].xml") || !check.file("word/document.xml"))) {
+    throw new Error("Не удалось проверить целостность созданного DOCX. Перевод не добавлен.");
   }
+  if (ext === "epub") {
+    if (!check.file("META-INF/container.xml") || (check.file("mimetype") && await check.file("mimetype").async("string") !== "application/epub+zip")) {
+      throw new Error("Не удалось проверить структуру созданного EPUB. Перевод не добавлен.");
+    }
+  }
+  return blob;
+}
+async function buildTranslatedFile(file, target, source, endpoint, progress, signal) {
+  const ext = extension(file.name);
+  if (ext === "pdf") throw new Error("PDF пока не поддерживается для перевода с сохранением исходного макета. Оригинал не изменён.");
   let blob;
   if (["docx", "epub", "fb2.zip"].includes(ext)) {
-    blob = await translateZip(file, ext, target, endpoint, progress);
+    blob = await translateZip(file, ext, target, source, endpoint, progress, signal);
   } else if (ext === "fb2") {
     const raw = normalizeFB2Entities(decodeBytes(await file.arrayBuffer()));
-    const translated = await translateXML(raw, target, endpoint, progress);
-    if (translated === null) throw new Error("В файле не найден текст для перевода.");
+    const translated = await translateXML(raw, target, source, endpoint, progress, signal, true);
+    if (translated === null) throw new Error("В FB2 не найден текст для перевода.");
     blob = new Blob([translated], { type: mimeFor(file.name) });
   } else if (["html", "htm"].includes(ext)) {
     const raw = decodeBytes(await file.arrayBuffer());
-    const translated = await translateHTML(raw, target, endpoint, progress);
-    if (translated === null) throw new Error("В файле не найден текст для перевода.");
+    const translated = await translateHTML(raw, target, source, endpoint, progress, signal);
+    if (translated === null) throw new Error("В HTML не найден текст для перевода.");
     blob = new Blob([translated], { type: mimeFor(file.name) });
   } else if (ext === "txt") {
     const raw = decodeBytes(await file.arrayBuffer());
-    const translated = await translateText(raw, target, endpoint, progress);
-    if (translated === null) throw new Error("В файле не найден текст для перевода.");
+    const translated = await translateText(raw, target, source, endpoint, progress, signal);
+    if (translated === null) throw new Error("В TXT не найден текст для перевода.");
     blob = new Blob([translated], { type: mimeFor(file.name) });
   } else {
     throw new Error("Поддерживаются DOCX, EPUB, FB2, FB2.ZIP, HTML и TXT.");
@@ -263,7 +330,7 @@ async function buildTranslatedFile(file, target, endpoint, progress) {
   const name = /\.fb2\.zip$/i.test(file.name)
     ? file.name.replace(/\.fb2\.zip$/i, "-translated.fb2.zip")
     : file.name.replace(/(\.[^.]+)$/i, "-translated$1");
-  return new File([blob], name, { type: mimeFor(file.name), lastModified: Date.now() });
+  return new File([blob], name, { type: mimeFor(name), lastModified: Date.now() });
 }
 function makeLibraryFile(book) {
   const isFB2Zip = /\.fb2\.zip$/i.test(book.name || "");
@@ -272,82 +339,174 @@ function makeLibraryFile(book) {
   const name = isFB2Zip && !hasOriginalArchive ? book.name.replace(/\.zip$/i, "") : book.name;
   return new File([bytes], name || (book.title + "." + book.ext), { type: hasOriginalArchive ? "application/zip" : (book.type || mimeFor(name)) });
 }
+function updateFileSummary(file, book = null) {
+  const node = $("documentTranslationFileSummary");
+  if (!node) return;
+  node.replaceChildren();
+  const icon = document.createElement("span");
+  icon.className = "translation-file-icon";
+  icon.textContent = "▤";
+  const details = document.createElement("span");
+  const name = document.createElement("b");
+  const meta = document.createElement("small");
+  name.textContent = file ? file.name : "Документ не выбран";
+  meta.textContent = file ? extension(file.name).toUpperCase() + " · " + formatSize(file.size) + (book ? " · Из вашей библиотеки" : " · С устройства") : "Выберите книгу из библиотеки или файл на устройстве.";
+  details.append(name, meta);
+  node.append(icon, details);
+}
 async function refreshLibraryOptions() {
   libraryBooks = await getAll("books");
   const select = $("documentTranslationBook");
   if (!select) return;
-  select.replaceChildren(new Option("Выберите книгу из библиотеки…", ""));
-  const supported = libraryBooks.filter(book => ["docx", "epub", "fb2", "txt", "html", "htm"].includes(book.ext) || /\.fb2\.zip$/i.test(book.name || ""));
+  const previous = select.value;
+  select.replaceChildren(new Option("Выберите книгу…", ""));
+  const supported = libraryBooks.filter(book =>
+    ["docx", "epub", "fb2", "txt", "html", "htm"].includes(book.ext) ||
+    /\.fb2\.zip$/i.test(book.name || "")
+  );
   for (const book of supported) {
-    select.add(new Option((book.title || book.name) + " · " + book.ext.toUpperCase(), book.id));
+    select.add(new Option((book.title || book.name) + " · " + extension(book.name).toUpperCase(), book.id));
   }
+  if (supported.some(book => book.id === previous)) select.value = previous;
 }
-async function getSelectedFile() {
-  const bookId = $("documentTranslationBook")?.value;
-  if (bookId) {
-    const book = libraryBooks.find(item => item.id === bookId);
-    if (!book) throw new Error("Книга не найдена в локальной библиотеке.");
-    return makeLibraryFile(book);
+async function selectedInput() {
+  const id = $("documentTranslationBook")?.value;
+  if (id) {
+    const book = libraryBooks.find(item => item.id === id);
+    if (!book) throw new Error("Книга не найдена в локальной библиотеке. Обновите список.");
+    return { file: makeLibraryFile(book), book };
   }
-  return selectedFile;
+  return { file: selectedFile, book: null };
+}
+function setBusy(value) {
+  busy = value;
+  if ($("documentTranslationStart")) $("documentTranslationStart").disabled = value || !$("documentTranslationConsent")?.checked;
+  if ($("documentTranslationCancel")) $("documentTranslationCancel").hidden = !value;
+  ["documentTranslationBook", "documentTranslationFile", "documentTranslationTarget", "documentTranslationSource", "documentTranslationConsent"].forEach(id => {
+    if ($(id)) $(id).disabled = value;
+  });
+}
+function populateLanguageSelects() {
+  const source = $("documentTranslationSource");
+  const target = $("documentTranslationTarget");
+  if (!source || !target) return;
+  source.replaceChildren(new Option("Определить автоматически", ""));
+  target.replaceChildren();
+  LANGUAGES.forEach(([code, label]) => {
+    source.add(new Option(label, code));
+    target.add(new Option(label, code));
+  });
+  target.value = "ru";
 }
 function setup() {
-  const targetSelect = $("documentTranslationTarget");
-  TARGETS.forEach(([code, label]) => targetSelect?.add(new Option(label, code)));
+  populateLanguageSelects();
+  updateFileSummary(null);
+  $("documentTranslationConsent")?.addEventListener("change", event => {
+    if (!busy && $("documentTranslationStart")) $("documentTranslationStart").disabled = !event.target.checked;
+  });
   $("documentTranslationFile")?.addEventListener("change", event => {
     selectedFile = event.target.files?.[0] || null;
     if (selectedFile && $("documentTranslationBook")) $("documentTranslationBook").value = "";
-    say(selectedFile ? "Выбран файл: " + selectedFile.name : "Файл не выбран.");
+    updateFileSummary(selectedFile);
+    say(selectedFile ? "Файл выбран. Проверьте язык перевода и согласие на передачу текста." : "Файл не выбран.");
   });
-  $("documentTranslationBook")?.addEventListener("change", event => {
+  $("documentTranslationBook")?.addEventListener("change", async event => {
     if (event.target.value) {
       selectedFile = null;
       if ($("documentTranslationFile")) $("documentTranslationFile").value = "";
+      const selection = await selectedInput();
+      updateFileSummary(selection.file, selection.book);
+      say("Книга выбрана из локальной библиотеки. Оригинал останется без изменений.");
+    } else updateFileSummary(selectedFile);
+  });
+  $("documentTranslationRefresh")?.addEventListener("click", async () => {
+    try { await refreshLibraryOptions(); say("Список книг обновлён."); }
+    catch (error) { say(error.message, true); }
+  });
+  $("documentTranslationCancel")?.addEventListener("click", () => {
+    if (activeController && busy) {
+      activeController.abort();
+      phase("Отмена…", "Останавливаем запрос. Исходный файл не затронут.", $("documentTranslationProgress")?.value || 0);
     }
   });
-  $("documentTranslationRefresh")?.addEventListener("click", () => refreshLibraryOptions().catch(error => say(error.message, true)));
   $("documentTranslationStart")?.addEventListener("click", async () => {
     if (busy) return;
-    const endpoint = getEndpoint();
-    if (!endpoint) {
-      say("Сначала откройте «🌐 Перевод» в верхней панели и укажите адрес защищённого Cloudflare Worker.", true);
+    if (!$("documentTranslationConsent")?.checked) {
+      say("Подтвердите передачу текста в сервис перевода, чтобы продолжить.", true);
       return;
     }
-    const file = await getSelectedFile().catch(error => { say(error.message, true); return null; });
-    if (!file) {
-      say("Выберите файл с телефона или книгу из библиотеки.", true);
+    let endpoint;
+    try { endpoint = validateEndpoint(getEndpoint()); }
+    catch (error) { say(error.message, true); return; }
+    let selection;
+    try { selection = await selectedInput(); }
+    catch (error) { say(error.message, true); return; }
+    const file = selection.file;
+    const book = selection.book;
+    if (!file) { say("Сначала выберите книгу из библиотеки или файл с телефона.", true); return; }
+    if (file.size > MAX_FILE_BYTES) {
+      say("Размер файла " + formatSize(file.size) + ". Максимальный размер для этого режима — " + formatSize(MAX_FILE_BYTES) + ".", true);
       return;
     }
-    const targetCode = targetSelect?.value || "ru";
-    if (busy) return;
-    busy = true;
-    const button = $("documentTranslationStart");
-    const progress = $("documentTranslationProgress");
-    button.disabled = true;
-    progress.value = 0;
-    say("Подготавливаем отдельную переводную редакцию. Оригинал не изменяется…");
+    const ext = extension(file.name);
+    if (ext === "pdf") { say("PDF пока не поддерживается для перевода с сохранением исходного макета. Оригинал не изменён.", true); return; }
+    if (!["docx", "epub", "fb2", "fb2.zip", "html", "htm", "txt"].includes(ext)) {
+      say("Этот формат пока не поддерживается. Выберите DOCX, EPUB, FB2, FB2.ZIP, HTML или TXT.", true);
+      return;
+    }
+    const target = $("documentTranslationTarget")?.value || "ru";
+    const source = $("documentTranslationSource")?.value || "";
+    if (source && source === target) { say("Язык оригинала и язык перевода совпадают. Выберите другой язык назначения.", true); return; }
+    activeController = new AbortController();
+    const signal = activeController.signal;
+    setBusy(true);
+    $("documentTranslationProgressPanel").hidden = false;
+    phase("Проверка и подготовка", "Оригинал не изменяется. Создаём временную копию в памяти браузера.", 0);
+    updateSteps(1);
+    say("Подготавливаем отдельную редакцию. Оригинал останется в библиотеке.");
     try {
-      const translatedFile = await buildTranslatedFile(file, targetCode, endpoint, value => {
-        progress.value = value;
-        say("Переводим текстовые фрагменты… " + value + "%");
-      });
+      phase("Перевод текста", "Переводим " + file.name + ". Сервис может тарифицировать обработку текста.", 2);
+      updateSteps(3);
+      const translatedFile = await buildTranslatedFile(file, target, source, endpoint, value => {
+        phase("Перевод текста", "Обработано " + value + "% текстовых фрагментов. Не закрывайте страницу до завершения.", Math.max(2, value * 0.88));
+      }, signal);
+      if (signal.aborted) throw new DOMException("Перевод отменён.", "AbortError");
+      phase("Проверка и сохранение", "Проверяем готовый файл и добавляем его как отдельную редакцию.", 92);
+      updateSteps(4);
       if (typeof window.addMirrorFileToLibrary !== "function") {
         throw new Error("Библиотека ещё загружается. Обновите страницу и повторите.");
       }
-      const id = await window.addMirrorFileToLibrary(translatedFile);
-      if (!id) throw new Error("Переведённый файл создан, но не удалось добавить его в библиотеку.");
-      progress.value = 100;
-      say("Готово. Перевод сохранён в библиотеке как отдельная редакция. Оригинал не изменён.");
+      const edition = {
+        kind: "translation", sourceBookId: book?.id || null, sourceName: file.name,
+        sourceFormat: ext, sourceLanguage: source || "auto",
+        targetLanguage: target, targetLanguageName: languageName(target)
+      };
+      const id = await window.addMirrorFileToLibrary(translatedFile, edition);
+      if (!id) throw new Error("Не удалось добавить перевод в библиотеку. Исходный документ сохранён.");
+      phase("Готово", "Перевод сохранён. Оригинал не перезаписан.", 100);
+      updateSteps(4);
+      say("Готово! «" + translatedFile.name + "» добавлен в библиотеку как отдельная редакция (" + languageName(target) + "). Найдите отметку «Перевод» на карточке книги.");
       await refreshLibraryOptions();
+      updateFileSummary(translatedFile);
+      if ($("documentTranslationBook")) $("documentTranslationBook").value = "";
+      selectedFile = null;
+      if ($("documentTranslationFile")) $("documentTranslationFile").value = "";
+      $("documentTranslationConsent").checked = false;
     } catch (error) {
-      console.error("Document translation:", error);
-      say(error.message || "Не удалось перевести документ.", true);
+      if (error.name === "AbortError") {
+        phase("Перевод отменён", "Оригинал сохранён. Неполная редакция в библиотеку не добавлена.", $("documentTranslationProgress")?.value || 0);
+        say("Перевод отменён. Оригинал не изменён, неполный файл не добавлен.");
+      } else {
+        console.error("Document translation:", error);
+        phase("Не удалось завершить", "Оригинал сохранён. Проверьте соединение и настройки сервиса.", $("documentTranslationProgress")?.value || 0);
+        say(error.message || "Не удалось перевести документ. Оригинал не изменён.", true);
+      }
     } finally {
-      busy = false;
-      button.disabled = false;
+      activeController = null;
+      setBusy(false);
     }
   });
-  refreshLibraryOptions().catch(error => say(error.message, true));
+  refreshLibraryOptions().catch(error => say("Не удалось загрузить список книг: " + error.message, true));
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", setup, { once: true });
 else setup();
