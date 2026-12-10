@@ -3,7 +3,7 @@ import os, re, sqlite3, threading, uuid, time
 from datetime import datetime, timezone
 from pathlib import Path
 import torch
-from document_formats import extract_package_segments, render_package, package_output_extension
+from document_formats import extract_package_segments, render_package, package_output_extension, split_preserving_segment
 from fastapi import FastAPI, BackgroundTasks, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
@@ -37,9 +37,10 @@ def db_connect():
 def init_db():
     with db_connect() as conn:
         conn.executescript("""CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,filename TEXT NOT NULL,src TEXT NOT NULL,dst TEXT NOT NULL,status TEXT NOT NULL,total INTEGER NOT NULL,created TEXT NOT NULL,updated TEXT NOT NULL,error TEXT);
-        CREATE TABLE IF NOT EXISTS chunks(job TEXT NOT NULL,n INTEGER NOT NULL,source TEXT NOT NULL,translated TEXT,status TEXT NOT NULL DEFAULT 'pending',error TEXT,locator TEXT,PRIMARY KEY(job,n));""")
-        try: conn.execute("ALTER TABLE chunks ADD COLUMN locator TEXT")
-        except sqlite3.OperationalError: pass
+        CREATE TABLE IF NOT EXISTS chunks(job TEXT NOT NULL,n INTEGER NOT NULL,source TEXT NOT NULL,translated TEXT,status TEXT NOT NULL DEFAULT 'pending',error TEXT,locator TEXT,part_index INTEGER NOT NULL DEFAULT 0,join_before TEXT NOT NULL DEFAULT '',wrap_prefix TEXT NOT NULL DEFAULT '',wrap_suffix TEXT NOT NULL DEFAULT '',PRIMARY KEY(job,n));""")
+        for column, definition in (("locator", "TEXT"), ("part_index", "INTEGER NOT NULL DEFAULT 0"), ("join_before", "TEXT NOT NULL DEFAULT ''"), ("wrap_prefix", "TEXT NOT NULL DEFAULT ''"), ("wrap_suffix", "TEXT NOT NULL DEFAULT ''")):
+            try: conn.execute(f"ALTER TABLE chunks ADD COLUMN {column} {definition}")
+            except sqlite3.OperationalError: pass
         conn.execute("UPDATE jobs SET status='queued',updated=? WHERE status='running'",(stamp(),))
 
 def split_text(text,limit=CHUNK_LIMIT):
@@ -122,13 +123,17 @@ def run_job(job_id):
         if not failed and not pending:
             with db_connect() as conn:
                 job=conn.execute("SELECT filename FROM jobs WHERE id=?",(job_id,)).fetchone()
-                rows=conn.execute("SELECT translated,locator FROM chunks WHERE job=? ORDER BY n",(job_id,)).fetchall()
+                rows=conn.execute("SELECT translated,locator,part_index,join_before,wrap_prefix,wrap_suffix FROM chunks WHERE job=? ORDER BY n",(job_id,)).fetchall()
             ext=package_output_extension(job["filename"])
             if ext not in {".txt",".text",".md"}:
                 grouped={}
                 for row in rows:
-                    if row["locator"]: grouped.setdefault(row["locator"],[]).append(row["translated"] or "")
-                rendered={key:" ".join(values) for key,values in grouped.items()}
+                    if row["locator"]: grouped.setdefault(row["locator"],[]).append(row)
+                rendered={}
+                for key, values in grouped.items():
+                    values.sort(key=lambda item: item["part_index"])
+                    first, last = values[0], values[-1]
+                    rendered[key] = (first["wrap_prefix"] or "") + (first["translated"] or "") + "".join((item["join_before"] or "") + (item["translated"] or "") for item in values[1:]) + (last["wrap_suffix"] or "")
                 render_package(JOBS/f"{job_id}.source{ext}",JOBS/f"{job_id}.translated{ext}",ext,rendered)
         set_status(job_id,"failed" if failed or pending else "completed","Некоторые фрагменты не переведены. Нажмите «Продолжить»." if failed or pending else None)
     except Exception as exc: set_status(job_id,"failed",str(exc)[:1000])
@@ -169,12 +174,12 @@ async def create_job(background:BackgroundTasks,file:UploadFile=File(...),source
         except Exception as exc: raise HTTPException(400,f"Не удалось разобрать документ: {exc}")
         parts=[]
         for segment in segments:
-            for piece in split_text(segment["text"]):
-                parts.append({"text":piece,"locator":segment["locator"]})
+            for part_index, piece in enumerate(split_preserving_segment(segment["text"], CHUNK_LIMIT)):
+                parts.append({"text":piece["text"],"locator":segment["locator"],"part_index":part_index,"join_before":piece["join_before"],"wrap_prefix":piece["prefix"],"wrap_suffix":piece["suffix"]})
     if not parts: raise HTTPException(400,"В файле не найден текст для перевода.")
     with db_connect() as conn:
         conn.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?)",(job_id,filename,source_lang,target_lang,"queued",len(parts),stamp(),stamp(),None))
-        conn.executemany("INSERT INTO chunks(job,n,source,status,locator) VALUES(?,?,?,'pending',?)",[(job_id,i,p["text"],p["locator"]) for i,p in enumerate(parts)])
+        conn.executemany("INSERT INTO chunks(job,n,source,status,locator,part_index,join_before,wrap_prefix,wrap_suffix) VALUES(?,?,?,'pending',?,?,?,?,?)",[(job_id,i,p["text"],p.get("locator"),p.get("part_index",0),p.get("join_before",""),p.get("wrap_prefix",""),p.get("wrap_suffix","")) for i,p in enumerate(parts)])
     background.add_task(run_job,job_id); return snapshot(job_id)
 
 @app.get("/api/jobs")
