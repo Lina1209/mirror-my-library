@@ -1,6 +1,12 @@
-name = "mirror-google-translation"
+name = "rukopis-translate-api"
 main = "google-translate-worker.js"
 compatibility_date = "2026-12-10"
+
+[vars]
+ALLOWED_ORIGIN = "https://lina1209.github.io"
+
+[secrets]
+required = ["GOOGLE_TRANSLATE_API_KEY"]
 
 # A per-client request guard for paid Google Cloud Translation calls.
 # If this namespace ID is already used by another Worker in your account,
