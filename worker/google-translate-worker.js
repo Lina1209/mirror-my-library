@@ -33,7 +33,7 @@ export default {
     const rateKey = origin + "|" + clientIp;
     const rate = await env.TRANSLATE_RATE_LIMITER.limit({ key: rateKey });
     if (!rate.success) {
-      return json({ error: "Слишком много запросов перевода. Подождите немного и повторите." }, 429, origin, allowedOrigin, { "Retry-After": "10" });
+      return json({ error: "Слишком много запросов перевода. Подождите немного и повторите." }, 429, origin, allowedOrigin, { "Retry-After": "60" });
     }
     if (url.pathname === "/languages" && request.method === "GET") {
       const target = url.searchParams.get("target") || "en";
