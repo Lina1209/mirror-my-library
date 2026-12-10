@@ -73,24 +73,56 @@
       <div class="studio-preview-empty">Предпросмотр появится здесь</div>
     </div>
   </div>
-  <div class="studio-card" id="documentTranslationCard">
-    <h2>2. Перевод книги или документа — отдельная редакция</h2>
-    <p>Переводим текст внутри DOCX, EPUB, FB2, FB2.ZIP, HTML или TXT. Структура файла, стили, таблицы, изображения и обложки сохраняются настолько, насколько это позволяет исходный формат. Перевод может быть длиннее оригинала, поэтому переносы строк и пагинация могут измениться. Оригинал не изменяется.</p>
-    <div class="studio-preview-toolbar">
-      <label>Книга из библиотеки
-        <select id="documentTranslationBook"><option value="">Выберите книгу из библиотеки…</option></select>
-      </label>
-      <button id="documentTranslationRefresh" class="secondary" type="button">↻ Обновить список</button>
+  <section class="studio-card translation-workspace" id="documentTranslationCard" aria-labelledby="documentTranslationHeading">
+    <div class="translation-workspace-head">
+      <div><p class="translation-kicker">ПЕРЕВОД И РЕДАКЦИИ</p><h2 id="documentTranslationHeading">Создать перевод книги</h2><p>Получите отдельную копию документа на другом языке. Исходник останется в библиотеке без изменений.</p></div>
+      <span class="translation-original-lock" aria-label="Оригинал защищён">♧ Оригинал защищён</span>
     </div>
-    <label class="studio-label" for="documentTranslationFile">Или выберите файл на устройстве</label>
-    <input id="documentTranslationFile" type="file" accept=".docx,.epub,.fb2,.zip,.fb2.zip,.html,.htm,.txt">
-    <label class="studio-label" for="documentTranslationTarget">Перевести на язык</label>
-    <select id="documentTranslationTarget"></select>
-    <button id="documentTranslationStart" class="primary" type="button">Перевести и сохранить отдельную редакцию</button>
-    <progress id="documentTranslationProgress" max="100" value="0"></progress>
-    <p id="documentTranslationStatus" role="status" aria-live="polite">Оригинал останется в библиотеке. Перевод будет добавлен отдельным файлом.</p>
-    <p class="small">Для работы укажите адрес защищённого Cloudflare Worker в верхнем меню «🌐 Перевод». Текст документа отправляется через этот сервис в Google Cloud Translation. Не используйте этот режим для конфиденциальных документов. PDF пока не переводится с сохранением исходного макета.</p>
-  </div>
+    <ol class="translation-steps" aria-label="Этапы перевода">
+      <li class="is-current"><span>1</span><b>Документ</b></li><li><span>2</span><b>Языки</b></li><li><span>3</span><b>Перевод</b></li><li><span>4</span><b>Новая редакция</b></li>
+    </ol>
+    <div class="translation-form-grid">
+      <div class="translation-field translation-source-field">
+        <label for="documentTranslationBook">Выберите книгу из библиотеки</label>
+        <select id="documentTranslationBook"><option value="">Выберите книгу…</option></select>
+        <button id="documentTranslationRefresh" class="translation-link-button" type="button">↻ Обновить список книг</button>
+      </div>
+      <div class="translation-or-divider"><span>или</span></div>
+      <div class="translation-field">
+        <label for="documentTranslationFile">Загрузите файл с телефона</label>
+        <input id="documentTranslationFile" type="file" accept=".docx,.epub,.fb2,.zip,.fb2.zip,.html,.htm,.txt">
+        <span class="translation-field-hint">DOCX · EPUB · FB2 · FB2.ZIP · HTML · TXT</span>
+      </div>
+    </div>
+    <div class="translation-file-summary" id="documentTranslationFileSummary" aria-live="polite">
+      <span class="translation-file-icon">▤</span><span><b>Документ не выбран</b><small>Выберите книгу из библиотеки или файл на устройстве.</small></span>
+    </div>
+    <div class="translation-language-grid">
+      <div class="translation-field"><label for="documentTranslationSource">Язык оригинала</label><select id="documentTranslationSource"><option value="">Определить автоматически</option></select><span class="translation-field-hint">Автоопределение подходит для большинства книг.</span></div>
+      <div class="translation-language-arrow" aria-hidden="true">→</div>
+      <div class="translation-field"><label for="documentTranslationTarget">Перевести на</label><select id="documentTranslationTarget"></select><span class="translation-field-hint">Язык новой редакции.</span></div>
+    </div>
+    <div class="translation-preservation">
+      <div class="translation-preservation-icon">✧</div><div><b>Сохраняем оформление исходника</b><p>Стили и форматирование, таблицы, изображения, обложки, структура глав и элементы исходного пакета. Длина текста может изменить переносы и пагинацию.</p></div>
+    </div>
+    <div class="translation-consent">
+      <label><input id="documentTranslationConsent" type="checkbox"><span>Я согласна отправить текст документа в выбранный сервис перевода (Cloudflare Worker и Google Cloud Translation). Я понимаю, что перевод может тарифицироваться Google Cloud, и не отправляю конфиденциальные документы.</span></label>
+    </div>
+    <div class="translation-actions">
+      <button id="documentTranslationStart" class="primary translation-start" type="button" disabled>✧ Создать перевод</button>
+      <button id="documentTranslationCancel" class="secondary" type="button" hidden>Отменить</button>
+    </div>
+    <div class="translation-progress-panel" id="documentTranslationProgressPanel" hidden>
+      <div class="translation-progress-heading"><b id="documentTranslationPhase">Подготовка документа…</b><span id="documentTranslationPercent">0%</span></div>
+      <progress id="documentTranslationProgress" max="100" value="0"></progress>
+      <p id="documentTranslationProgressDetail">Оригинал не изменяется.</p>
+    </div>
+    <div class="translation-result" id="documentTranslationStatus" role="status" aria-live="polite">После перевода новая редакция появится в вашей библиотеке с отдельной отметкой. Оригинал останется рядом.</div>
+    <div class="translation-footnotes">
+      <p><b>PDF:</b> пока не поддерживается для перевода с сохранением исходного макета. Для сканов требуется отдельный OCR-процесс.</p>
+      <p><b>Приватность:</b> файлы остаются в локальной библиотеке браузера, но текст для перевода передаётся в выбранный сервис. Не очищайте данные сайта — там хранятся ваши книги.</p>
+    </div>
+  </section>
   <div class="studio-card"><h2>3. OCR и извлечение текста (дополнительный инструмент)</h2><p>Поддерживаются PDF и изображения для OCR; DOCX, XLSX, XLS и CSV для документов и таблиц; FB2, EPUB, TXT, HTML и RTF для открытия и редактирования текста.</p><input id="studioFile" type="file" accept=".pdf,.docx,.xlsx,.xls,.csv,.fb2,.fb2.zip,.epub,.txt,.md,.log,.json,.xml,.html,.htm,.rtf,image/*">
     <label class="studio-label">Язык распознавания <select id="studioLanguage"><option value="rus+eng">Русский + английский</option><option value="rus">Русский</option><option value="eng">Английский</option><option value="deu">Немецкий</option><option value="fra">Французский</option><option value="spa">Испанский</option><option value="ita">Итальянский</option><option value="por">Португальский</option><option value="tur">Турецкий</option><option value="kaz">Казахский</option></select></label>
     <button id="studioRecognize" class="primary">Открыть документ / распознать</button><progress id="studioProgress" max="100" value="0"></progress><p id="studioStatus" role="status">Выберите документ или скан.</p></div>
