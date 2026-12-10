@@ -19,9 +19,7 @@ export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "";
     const allowedOrigin = env.ALLOWED_ORIGIN || "";
-    if (!env.GOOGLE_TRANSLATE_API_KEY) return json({ error: "Translation service is not configured." }, 503, origin || "*", allowedOrigin || "*");
     if (!allowedOrigin) return json({ error: "Configure the ALLOWED_ORIGIN variable in your Worker." }, 503, origin || "*", "*");
-    if (!env.TRANSLATE_RATE_LIMITER) return json({ error: "Configure the TRANSLATE_RATE_LIMITER binding before enabling paid translation." }, 503, origin || "*", allowedOrigin);
     if (allowedOrigin !== "*" && origin !== allowedOrigin) {
       return json({ error: "Origin is not allowed." }, 403, origin, allowedOrigin);
     }
@@ -29,6 +27,12 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders(origin, allowedOrigin) });
     }
     const url = new URL(request.url);
+    if (url.pathname === "/health" && request.method === "GET") {
+      const ready = Boolean(env.GOOGLE_TRANSLATE_API_KEY && env.TRANSLATE_RATE_LIMITER);
+      return json({ ok: true, service: "document-translation", ready }, ready ? 200 : 503, origin, allowedOrigin);
+    }
+    if (!env.GOOGLE_TRANSLATE_API_KEY) return json({ error: "Translation service is not configured." }, 503, origin, allowedOrigin);
+    if (!env.TRANSLATE_RATE_LIMITER) return json({ error: "Configure the TRANSLATE_RATE_LIMITER binding before enabling paid translation." }, 503, origin, allowedOrigin);
     const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
     const rateKey = origin + "|" + clientIp;
     const rate = await env.TRANSLATE_RATE_LIMITER.limit({ key: rateKey });
