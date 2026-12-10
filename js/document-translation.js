@@ -286,16 +286,16 @@ async function translateXlsxChartStringCaches(raw, target, source, endpoint, pro
       for (const node of Array.from(value.childNodes)) {
         if (node.nodeType !== Node.TEXT_NODE || !node.nodeValue?.trim()) continue;
         const text = node.nodeValue.trim();
-        if (text.length < 2 || !/\\p{L}/u.test(text)) continue;
+        if (text.length < 2 || !/\p{L}/u.test(text)) continue;
         nodes.push(node);
       }
     }
   }
   if (!nodes.length) return null;
   await translateNodeList(nodes, target, source, endpoint, progress, signal);
-  const declaration = raw.match(/^\\s*(<\\?xml[^?]*\\?>)/i)?.[1] || "";
+  const declaration = raw.match(/^\s*(<\?xml[^?]*\?>)/i)?.[1] || "";
   const serialized = new XMLSerializer().serializeToString(doc);
-  return declaration ? declaration + serialized.replace(/^\\s*<\\?xml[^?]*\\?>/i, "") : serialized;
+  return declaration ? declaration + serialized.replace(/^\s*<\?xml[^?]*\?>/i, "") : serialized;
 }
 async function translateZip(file, ext, target, source, endpoint, progress, signal) {
   await ensureJSZip();
@@ -310,7 +310,7 @@ async function translateZip(file, ext, target, source, endpoint, progress, signa
     candidates = names.filter(name => /^ppt\/(slides\/slide\d+|notesSlides\/notesSlide\d+|charts\/chart\d+|diagrams\/(data|drawing)\d+)\.xml$/i.test(name));
     if (!archive.file("ppt/presentation.xml")) throw new Error("В презентации не найден основной файл.");
   } else if (ext === "xlsx" || ext === "xlsm") {
-    candidates = names.filter(name => /^xl\/(sharedStrings|worksheets\/sheet\d+)\.xml$/i.test(name));
+    candidates = names.filter(name => /^xl\/(sharedStrings|worksheets\/sheet\d+|charts\/chart\d+)\.xml$/i.test(name));
     if (!archive.file("xl/workbook.xml")) throw new Error("В таблице не найден файл книги Excel.");
   } else if (["odt", "ods", "odp"].includes(ext)) {
     if (firstFile !== "mimetype" || !archive.file("content.xml")) {
@@ -333,7 +333,7 @@ async function translateZip(file, ext, target, source, endpoint, progress, signa
     let raw = ext === "fb2.zip" ? decodeBytes(await entry.async("uint8array")) : await entry.async("string");
     if (ext === "fb2.zip") raw = normalizeFB2Entities(raw);
     const onProgress = value => progress?.(Math.round((completed + value / 100) * 100 / candidates.length));
-    const isExcelChart = (ext === "xlsx" || ext === "xlsm") && /^xl\\/charts\\/chart\\d+\\.xml$/i.test(name);
+    const isExcelChart = (ext === "xlsx" || ext === "xlsm") && /^xl\/charts\/chart\d+\.xml$/i.test(name);
     const translated = isExcelChart
       ? await translateXlsxChartStringCaches(raw, target, source, endpoint, onProgress, signal)
       : await translateXML(raw, target, source, endpoint, onProgress, signal, ext === "fb2.zip", ext === "xlsx" || ext === "xlsm");
