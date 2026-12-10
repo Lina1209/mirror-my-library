@@ -196,7 +196,7 @@ async function translateZip(file, ext, target, endpoint, progress) {
   for (const name of candidates) {
     const entry = archive.file(name);
     if (!entry) continue;
-    const raw = await entry.async("string");
+    const raw = ext === "fb2.zip" ? decodeBytes(await entry.async("uint8array")) : await entry.async("string");
     const translated = await translateXML(raw, target, endpoint, value => {
       progress?.(Math.round((completed + value / 100) * 100 / candidates.length));
     });
@@ -233,7 +233,9 @@ async function buildTranslatedFile(file, target, endpoint, progress) {
   } else {
     throw new Error("Поддерживаются DOCX, EPUB, FB2, FB2.ZIP, HTML и TXT.");
   }
-  const name = file.name.replace(/(\.fb2)?\.zip$/i, "$1.zip").replace(/(\.[^.]+)$/i, "-translated$1");
+  const name = /\.fb2\.zip$/i.test(file.name)
+    ? file.name.replace(/\.fb2\.zip$/i, "-translated.fb2.zip")
+    : file.name.replace(/(\.[^.]+)$/i, "-translated$1");
   return new File([blob], name, { type: mimeFor(file.name), lastModified: Date.now() });
 }
 function makeLibraryFile(book) {
@@ -261,8 +263,8 @@ async function getSelectedFile() {
   return selectedFile;
 }
 function setup() {
-  const target = $("documentTranslationTarget");
-  TARGETS.forEach(([code, label]) => target?.add(new Option(label, code)));
+  const targetSelect = $("documentTranslationTarget");
+  TARGETS.forEach(([code, label]) => targetSelect?.add(new Option(label, code)));
   $("documentTranslationFile")?.addEventListener("change", event => {
     selectedFile = event.target.files?.[0] || null;
     if (selectedFile && $("documentTranslationBook")) $("documentTranslationBook").value = "";
@@ -287,7 +289,7 @@ function setup() {
       say("Выберите файл с телефона или книгу из библиотеки.", true);
       return;
     }
-    const target = target?.value || "ru";
+    const targetCode = targetSelect?.value || "ru";
     if (busy) return;
     busy = true;
     const button = $("documentTranslationStart");
@@ -296,7 +298,7 @@ function setup() {
     progress.value = 0;
     say("Подготавливаем отдельную переводную редакцию. Оригинал не изменяется…");
     try {
-      const translatedFile = await buildTranslatedFile(file, target, endpoint, value => {
+      const translatedFile = await buildTranslatedFile(file, targetCode, endpoint, value => {
         progress.value = value;
         say("Переводим текстовые фрагменты… " + value + "%");
       });
