@@ -37,12 +37,17 @@ export default {
     }
     if (url.pathname === "/languages" && request.method === "GET") {
       const target = url.searchParams.get("target") || "en";
+      if (!/^[a-zA-Z-]{2,12}$/.test(target)) return json({ error: "Invalid target language." }, 400, origin, allowedOrigin);
       const google = new URL(GOOGLE_TRANSLATE_URL + "/languages");
       google.searchParams.set("key", env.GOOGLE_TRANSLATE_API_KEY);
       google.searchParams.set("target", target);
-      const response = await fetch(google);
-      const data = await response.json();
-      if (!response.ok) return json({ error: "Google Cloud Translation could not return languages." }, response.status, origin, allowedOrigin);
+      let response;
+      try { response = await fetch(google); }
+      catch { return json({ error: "Google Cloud Translation is temporarily unavailable." }, 502, origin, allowedOrigin); }
+      let data;
+      try { data = await response.json(); }
+      catch { return json({ error: "Google Cloud Translation returned an unreadable response." }, 502, origin, allowedOrigin); }
+      if (!response.ok) return json({ error: data.error?.message || "Google Cloud Translation could not return languages." }, response.status, origin, allowedOrigin);
       return json({ languages: (data.data?.languages || []).map(item => ({ code: item.language, name: item.name })) }, 200, origin, allowedOrigin);
     }
     if (url.pathname !== "/translate" || request.method !== "POST") {
