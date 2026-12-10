@@ -1414,3 +1414,5 @@ body.dark .reader-view.book-mode .reader-meta { color: #d7c7aa; }
  .translation-language-arrow{font-size:18px}
  .translation-steps li{font-size:9px}
 }
+
+.book-edition-detail{padding:10px 12px;border-radius:10px;background:var(--accent2);color:var(--accent);font-size:12px;line-height:1.5}
