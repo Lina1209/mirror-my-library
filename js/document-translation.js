@@ -270,7 +270,7 @@ async function translateZip(file, ext, target, source, endpoint, progress, signa
     candidates = names.filter(name => /^word\/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$/i.test(name));
     if (!archive.file("word/document.xml")) throw new Error("В DOCX не найден основной документ.");
   } else if (ext === "epub") {
-    candidates = names.filter(name => /\.(xhtml|html|htm)$/i.test(name));
+    candidates = names.filter(name => /\.(xhtml|html|htm|ncx)$/i.test(name));
     if (archive.file("mimetype") && names[0] !== "mimetype") throw new Error("Структура EPUB повреждена: файл mimetype должен быть первым.");
   } else if (ext === "fb2.zip") {
     candidates = names.filter(name => /\.fb2$/i.test(name) && !archive.files[name].dir);
