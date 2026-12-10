@@ -135,7 +135,7 @@ async function translateStrings(strings, target, endpoint, progress) {
 async function translateNodeList(nodes, target, endpoint, progress) {
   const records = nodes.map(node => ({ node, parts: splitLongText(node.nodeValue) }));
   const flat = records.flatMap(record => record.parts.map(part => part.text));
-  if (!flat.length) throw new Error("В файле не найден текст для перевода.");
+  if (!flat.length) return false;
   const translated = await translateStrings(flat, target, endpoint, progress);
   let cursor = 0;
   for (const record of records) {
@@ -149,11 +149,12 @@ async function translateNodeList(nodes, target, endpoint, progress) {
     rebuilt += last.after || "";
     record.node.nodeValue = rebuilt;
   }
+  return true;
 }
 async function translateXML(raw, target, endpoint, progress) {
   const doc = parseXML(raw);
   const nodes = collectTextNodes(doc);
-  await translateNodeList(nodes, target, endpoint, progress);
+  if (!await translateNodeList(nodes, target, endpoint, progress)) return null;
   let declaration = raw.match(/^\s*(<\?xml[^?]*\?>)/i)?.[1] || "";
   if (declaration) {
     declaration = declaration.replace(/encoding\s*=\s*["'][^"']+["']/i, 'encoding="UTF-8"');
@@ -163,13 +164,13 @@ async function translateXML(raw, target, endpoint, progress) {
 }
 async function translateHTML(raw, target, endpoint, progress) {
   const doc = new DOMParser().parseFromString(raw, "text/html");
-  await translateNodeList(collectTextNodes(doc), target, endpoint, progress);
+  if (!await translateNodeList(collectTextNodes(doc), target, endpoint, progress)) return null;
   return "<!doctype html>\n" + doc.documentElement.outerHTML;
 }
 async function translateText(raw, target, endpoint, progress) {
   const wrapper = document.implementation.createHTMLDocument("");
   const textNode = wrapper.createTextNode(raw);
-  await translateNodeList([textNode], target, endpoint, progress);
+  if (!await translateNodeList([textNode], target, endpoint, progress)) return null;
   return textNode.nodeValue;
 }
 async function ensureJSZip() {
@@ -197,6 +198,7 @@ async function translateZip(file, ext, target, endpoint, progress) {
   }
   if (!candidates.length) throw new Error("В архиве не найдены поддерживаемые текстовые части.");
   let completed = 0;
+  let translatedEntries = 0;
   for (const name of candidates) {
     const entry = archive.file(name);
     if (!entry) continue;
@@ -204,9 +206,13 @@ async function translateZip(file, ext, target, endpoint, progress) {
     const translated = await translateXML(raw, target, endpoint, value => {
       progress?.(Math.round((completed + value / 100) * 100 / candidates.length));
     });
-    archive.file(name, translated);
+    if (translated !== null) {
+      archive.file(name, translated);
+      translatedEntries++;
+    }
     completed++;
   }
+  if (!translatedEntries) throw new Error("В файле не найден текст для перевода.");
   if (ext === "epub" && archive.file("mimetype")) {
     archive.file("mimetype", "application/epub+zip", { compression: "STORE" });
   }
@@ -227,13 +233,19 @@ async function buildTranslatedFile(file, target, endpoint, progress) {
     blob = await translateZip(file, ext, target, endpoint, progress);
   } else if (ext === "fb2") {
     const raw = decodeBytes(await file.arrayBuffer());
-    blob = new Blob([await translateXML(raw, target, endpoint, progress)], { type: mimeFor(file.name) });
+    const translated = await translateXML(raw, target, endpoint, progress);
+    if (translated === null) throw new Error("В файле не найден текст для перевода.");
+    blob = new Blob([translated], { type: mimeFor(file.name) });
   } else if (["html", "htm"].includes(ext)) {
     const raw = decodeBytes(await file.arrayBuffer());
-    blob = new Blob([await translateHTML(raw, target, endpoint, progress)], { type: mimeFor(file.name) });
+    const translated = await translateHTML(raw, target, endpoint, progress);
+    if (translated === null) throw new Error("В файле не найден текст для перевода.");
+    blob = new Blob([translated], { type: mimeFor(file.name) });
   } else if (ext === "txt") {
     const raw = decodeBytes(await file.arrayBuffer());
-    blob = new Blob([await translateText(raw, target, endpoint, progress)], { type: mimeFor(file.name) });
+    const translated = await translateText(raw, target, endpoint, progress);
+    if (translated === null) throw new Error("В файле не найден текст для перевода.");
+    blob = new Blob([translated], { type: mimeFor(file.name) });
   } else {
     throw new Error("Поддерживаются DOCX, EPUB, FB2, FB2.ZIP, HTML и TXT.");
   }
