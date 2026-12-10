@@ -274,6 +274,29 @@ async function ensureJSZip() {
   });
   if (!window.JSZip) throw new Error("Библиотека ZIP не запустилась.");
 }
+async function translateXlsxChartStringCaches(raw, target, source, endpoint, progress, signal) {
+  const doc = parseXML(raw);
+  const caches = [
+    ...Array.from(doc.getElementsByTagNameNS("*", "strCache")),
+    ...Array.from(doc.getElementsByTagNameNS("*", "multiLvlStrCache"))
+  ];
+  const nodes = [];
+  for (const cache of caches) {
+    for (const value of Array.from(cache.getElementsByTagNameNS("*", "v"))) {
+      for (const node of Array.from(value.childNodes)) {
+        if (node.nodeType !== Node.TEXT_NODE || !node.nodeValue?.trim()) continue;
+        const text = node.nodeValue.trim();
+        if (text.length < 2 || !/\\p{L}/u.test(text)) continue;
+        nodes.push(node);
+      }
+    }
+  }
+  if (!nodes.length) return null;
+  await translateNodeList(nodes, target, source, endpoint, progress, signal);
+  const declaration = raw.match(/^\\s*(<\\?xml[^?]*\\?>)/i)?.[1] || "";
+  const serialized = new XMLSerializer().serializeToString(doc);
+  return declaration ? declaration + serialized.replace(/^\\s*<\\?xml[^?]*\\?>/i, "") : serialized;
+}
 async function translateZip(file, ext, target, source, endpoint, progress, signal) {
   await ensureJSZip();
   const archive = await window.JSZip.loadAsync(await file.arrayBuffer());
@@ -309,9 +332,11 @@ async function translateZip(file, ext, target, source, endpoint, progress, signa
     if (!entry) continue;
     let raw = ext === "fb2.zip" ? decodeBytes(await entry.async("uint8array")) : await entry.async("string");
     if (ext === "fb2.zip") raw = normalizeFB2Entities(raw);
-    const translated = await translateXML(raw, target, source, endpoint, value => {
-      progress?.(Math.round((completed + value / 100) * 100 / candidates.length));
-    }, signal, ext === "fb2.zip", ext === "xlsx" || ext === "xlsm");
+    const onProgress = value => progress?.(Math.round((completed + value / 100) * 100 / candidates.length));
+    const isExcelChart = (ext === "xlsx" || ext === "xlsm") && /^xl\\/charts\\/chart\\d+\\.xml$/i.test(name);
+    const translated = isExcelChart
+      ? await translateXlsxChartStringCaches(raw, target, source, endpoint, onProgress, signal)
+      : await translateXML(raw, target, source, endpoint, onProgress, signal, ext === "fb2.zip", ext === "xlsx" || ext === "xlsm");
     if (translated !== null) {
       archive.file(name, translated);
       translatedEntries++;
