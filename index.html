@@ -90,7 +90,7 @@
       <div class="translation-or-divider"><span>или</span></div>
       <div class="translation-field">
         <label for="documentTranslationFile">Загрузите файл с телефона</label>
-        <input id="documentTranslationFile" type="file" accept=".docx,.docm,.pptx,.pptm,.xlsx,.xlsm,.odt,.ods,.odp,.epub,.fb2,.zip,.fb2.zip,.html,.htm,.txt">
+        <input id="documentTranslationFile" type="file" accept=".docx,.docm,.pptx,.pptm,.xlsx,.xlsm,.odt,.ods,.odp,.epub,.fb2,.zip,.fb2.zip,.html,.htm,.txt,.pdf,.rtf,.jpg,.jpeg,.png,.webp,.gif,.bmp,.cbz">
         <span class="translation-field-hint">DOCX/DOCM · PPTX/PPTM · XLSX/XLSM · ODT/ODS/ODP · EPUB · FB2 · HTML · TXT</span>
       </div>
     </div>
@@ -103,10 +103,11 @@
       <div class="translation-field"><label for="documentTranslationTarget">Перевести на</label><select id="documentTranslationTarget"></select><span class="translation-field-hint">Язык новой редакции.</span></div>
     </div>
     <div class="translation-preservation">
-      <div class="translation-preservation-icon">✧</div><div><b>Сохраняем оформление исходника</b><p>Стили и форматирование, таблицы, изображения, обложки, структура глав и элементы исходного пакета. Длина текста может изменить переносы и пагинацию.</p></div>
+      <div class="translation-preservation-icon">✧</div><div><b>Сохраняем оформление исходника</b><p>Меняется только текст. Офис, Excel, EPUB, FB2 и RTF сохраняют пакет. PDF и скан остаются страницей: перевод ложится на строки. Картинки и комиксы сохраняют рисунок.</p></div>
     </div>
+    <p class="translation-field-hint">Бесплатные объёмы: Azure Translator — 2 млн символов в месяц, Google Cloud — 500 тыс. в месяц, свой LibreTranslate — без лимита. Скан PDF распознаётся в браузере, в сервис уходит только текст.</p>
     <div class="translation-consent">
-      <label><input id="documentTranslationConsent" type="checkbox"><span>Я согласна отправить текст документа в выбранный сервис перевода (Cloudflare Worker и Google Cloud Translation). Я понимаю, что перевод может тарифицироваться Google Cloud, и не отправляю конфиденциальные документы.</span></label>
+      <label><input id="documentTranslationConsent" type="checkbox"><span>Я согласна отправить текст документа в выбранный сервис перевода. Для бесплатного объёма можно подключить Azure (2 млн символов/мес) или свой LibreTranslate. Оригинал не изменяется.</span></label>
     </div>
     <div class="translation-actions">
       <button id="documentTranslationStart" class="primary translation-start" type="button" disabled>✧ Создать перевод</button>

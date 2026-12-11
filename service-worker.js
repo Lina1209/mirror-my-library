@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "mirror-library-";
-const CACHE = "mirror-library-v61";
+const CACHE = "mirror-library-v62";
 const CORE = [
   "./",
   "./index.html",
