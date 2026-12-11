@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "mirror-library-";
-const CACHE = "mirror-library-v60";
+const CACHE = "mirror-library-v61";
 const CORE = [
   "./",
   "./index.html",
@@ -8,6 +8,7 @@ const CORE = [
   "./js/reader-experience.js",
   "./js/translation.js",
   "./js/document-studio.js",
+  "./js/document-translation.js",
   "./js/db.js",
   "./js/parsers.js",
   "./manifest.webmanifest",

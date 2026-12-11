@@ -1492,9 +1492,11 @@ $("backBtn").onclick = async () => {
   state.pdf = null;
   state.activeBook = null;
   $("readerView").classList.add("hidden");
+  $("documentStudioView")?.classList.add("hidden");
   $("libraryView").classList.remove("hidden");
   document.querySelectorAll(".nav-item").forEach(item => item.classList.remove("active"));
   $("libraryNavBtn")?.classList.add("active");
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
   await refresh();
 };
 $("fontUp").onclick = () => {
@@ -1722,10 +1724,36 @@ $("listViewBtn")?.addEventListener("click", () => {
   renderBooks();
 });
 
+function setActiveNav(button) {
+  document.querySelectorAll(".nav-item").forEach(item => item.classList.remove("active"));
+  button?.classList.add("active");
+}
+function setHash(view) {
+  const next = view === "library" ? "" : "#" + view;
+  if (location.hash !== next) history.replaceState(null, "", next || location.pathname + location.search);
+}
+function showLibraryView() {
+  $("documentStudioView")?.classList.add("hidden");
+  $("readerView")?.classList.add("hidden");
+  $("libraryView")?.classList.remove("hidden");
+  setActiveNav($("libraryNavBtn"));
+  setHash("library");
+  renderBooks();
+}
 function showReaderHome() {
-  if (state.activeBook) return;
+  if (state.activeBook) {
+    $("documentStudioView")?.classList.add("hidden");
+    $("libraryView")?.classList.add("hidden");
+    $("readerView")?.classList.remove("hidden");
+    setActiveNav($("readerNavBtn"));
+    setHash("reader");
+    return;
+  }
+  $("documentStudioView")?.classList.add("hidden");
   $("libraryView").classList.add("hidden");
   $("readerView").classList.remove("hidden");
+  setActiveNav($("readerNavBtn"));
+  setHash("reader");
   $("readerBookTitle").textContent = "Читалка";
   $("readerMeta").textContent = "Ваша постоянная читалка";
   $("readerContent").innerHTML = '<div class="reader-empty-state"><div class="reader-empty-icon">📖</div><h2>Читалка</h2><p>Загрузите книгу с устройства или откройте уже добавленную в библиотеку.</p><div class="reader-empty-actions"><button id="readerChooseDeviceBtn" class="primary" type="button">＋ Загрузить с устройства</button><button id="readerChooseLibraryBtn" class="secondary" type="button">▦ Добавить из библиотеки</button></div></div>';
@@ -1736,19 +1764,33 @@ function showReaderHome() {
   $("readerChooseDeviceBtn").onclick = () => { pendingReaderOpenAfterUpload = true; $("fileInput").click(); };
   $("readerChooseLibraryBtn").onclick = () => openReaderLibraryPicker("reader", true);
 }
-$("readerNavBtn")?.addEventListener("click", () => {
-  document.querySelectorAll(".nav-item").forEach(item => item.classList.remove("active"));
-  $("readerNavBtn").classList.add("active");
-  showReaderHome();
-});
+function showStudioView() {
+  $("libraryView")?.classList.add("hidden");
+  $("readerView")?.classList.add("hidden");
+  $("documentStudioView")?.classList.remove("hidden");
+  setActiveNav($("openStudioBtn"));
+  setHash("studio");
+}
+$("libraryNavBtn")?.addEventListener("click", showLibraryView);
+$("readerNavBtn")?.addEventListener("click", showReaderHome);
 
 document.querySelectorAll(".nav-item[data-filter]").forEach(button => {
   button.onclick = () => {
-    document.querySelectorAll(".nav-item").forEach(item => item.classList.remove("active"));
-    button.classList.add("active");
+    showLibraryView();
+    setActiveNav(button);
     state.filter = button.dataset.filter;
     renderBooks();
   };
+});
+const initialView = (location.hash || "").replace("#", "");
+if (initialView === "reader") showReaderHome();
+else if (initialView === "studio") $("openStudioBtn")?.click();
+
+window.addEventListener("hashchange", () => {
+  const view = (location.hash || "").replace("#", "");
+  if (view === "reader") showReaderHome();
+  else if (view === "studio") showStudioView();
+  else showLibraryView();
 });
 
 const dropZone = $("dropZone");
